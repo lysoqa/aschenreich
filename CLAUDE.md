@@ -10,7 +10,8 @@ Der Nutzer vibecodet, spricht Deutsch, ist kein Profi. Kurz und verständlich er
 
 | Datei | Inhalt |
 |---|---|
-| `js/core.js` | Canvas, Isometrie, Kamera, Eingabe, Text, Töne (`Sfx`) |
+| `js/core.js` | Canvas, Isometrie, Kamera, Eingabe, Text, Einstellungen (`Settings`: Maus/WASD, Lautstärken), Töne (`Sfx`) |
+| `js/music.js` | Musik im Code erzeugt (`TRACKS`, `THEME_MUSIC`). Vorschau: `tools/musik-vorschau.html` |
 | `js/level.js` | Kartenerzeugung, Boden, Wände, Fackeln, Licht/Finsternis |
 | `js/items.js` | Grundtypen, Affixe, Einzigartige, Tooltip-Texte, Symbole |
 | `js/passives.js` | Passivbaum (Knoten und Werte) |

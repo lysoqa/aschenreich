@@ -1,7 +1,7 @@
 'use strict';
 // ===== Spielablauf: Zustände, Tiefen, Erfahrung, Speichern, Spielschleife =====
 
-const GAME_VERSION = '0.1.0';
+const GAME_VERSION = '0.2.0';
 const SAVE_KEY = 'aschenreich-save-v1';
 
 function xpNeed(l) { return Math.round(90 * Math.pow(l, 1.75)); }
@@ -116,9 +116,10 @@ const game = {
     this.time += dt;
     if (this.state === 'title' && UI.helpOpen) { if (Input.leftPressed) UI.helpOpen = false; Input.leftPressed = false; }
     if (UI.buttons.length && UI.clickButtons()) Input.leftPressed = false;
+    this.updateMusic();
     if (this.state === 'title') { this.updateEmbers(dt); return; }
     UI.update();
-    if (this.paused || UI.helpOpen) return;
+    if (this.paused || UI.helpOpen || UI.optionsOpen) return;
     if (player.dead) { this.deathT += dt; return; }
     if (UI.treeOpen) return;
 
@@ -135,6 +136,18 @@ const game = {
     if (this.portalOpen && !player.dead && dist(player.x, player.y, Level.exit.x, Level.exit.y) < 0.7) this.nextDepth();
     this.saveT += dt;
     if (this.saveT > 15) { this.saveT = 0; this.save(); }
+  },
+
+  // Musik: Menü, Umgebung der Tiefe oder Boss, sobald der Wächter erwacht
+  updateMusic() {
+    if (!Music.ac) return;
+    let want = 'menu';
+    if (this.state === 'play') {
+      const boss = enemies.find(e => e.T.boss && e.alive && e.state !== 'idle');
+      want = boss ? 'boss' : THEME_MUSIC[Math.floor((Level.depth - 1) / 3) % THEME_MUSIC.length];
+    }
+    if (Music.cur !== want) Music.play(want);
+    Music.setDuck(this.state === 'play' && (this.paused || UI.optionsOpen || UI.treeOpen || player.dead) ? 0.45 : 1);
   },
 
   findHovers() {
@@ -217,6 +230,7 @@ const game = {
     if (UI.helpOpen) UI.drawHelp();
     if (player.dead && this.deathT > 0.8) UI.drawDeath();
     if (this.paused) UI.drawPause();
+    if (UI.optionsOpen) { UI.buttons.length = 0; UI.drawOptions(); }
     if (this.fade > 0) { ctx.fillStyle = `rgba(0,0,0,${this.fade})`; ctx.fillRect(0, 0, VW, VH); this.fade = Math.max(0, this.fade - dt * 1.5); }
   },
 

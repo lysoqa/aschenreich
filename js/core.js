@@ -106,6 +106,14 @@ window.addEventListener('keyup', e => { Input.keys[keyName(e)] = false; Input.sh
 window.addEventListener('blur', () => { Input.keys = {}; Input.left = Input.right = false; });
 function endFrameInput() { Input.leftPressed = Input.rightPressed = false; Input.pressed = {}; }
 
+// ----- Einstellungen (im localStorage) -----
+const Settings = {
+  move: 'mouse', sfx: 0.8, music: 0.6,
+  load() { try { Object.assign(this, JSON.parse(localStorage.getItem('aschenreich-settings')) || {}); } catch (e) { /* egal */ } },
+  save() { try { localStorage.setItem('aschenreich-settings', JSON.stringify({ move: this.move, sfx: this.sfx, music: this.music })); } catch (e) { /* egal */ } },
+};
+Settings.load();
+
 // ----- Töne (im Code erzeugt, keine Dateien) -----
 const Sfx = {
   ac: null, master: null, last: {},
@@ -113,10 +121,12 @@ const Sfx = {
     if (this.ac) { if (this.ac.state === 'suspended') this.ac.resume(); return; }
     try {
       this.ac = new (window.AudioContext || window.webkitAudioContext)();
-      this.master = this.ac.createGain(); this.master.gain.value = 0.22;
+      this.master = this.ac.createGain(); this.master.gain.value = 0.28 * Settings.sfx;
       this.master.connect(this.ac.destination);
+      Music.init(this.ac, this.ac.destination); Music.setVolume(Settings.music);
     } catch (e) { this.ac = null; }
   },
+  setVolume(v) { Settings.sfx = v; if (this.master) this.master.gain.value = 0.28 * v; },
   tone(freq, dur, type = 'square', vol = 0.3, slideTo = 0, delay = 0) {
     const ac = this.ac; if (!ac) return;
     const t = ac.currentTime + delay;
