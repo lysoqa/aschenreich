@@ -20,3 +20,9 @@ Der Nutzer vibecodet, spricht Deutsch, ist kein Profi. Kurz und verständlich er
 
 ## Testen
 Electron aus `..\Soulgrind\node_modules\electron\dist\electron.exe <testskript.js>`, `index.html` laden, per `executeJavaScript` Szenarien bauen (`game.newGame()`, `game.god = true`), `capturePage()` für Screenshots. Prozess-Timeout setzen.
+
+## Releases
+Repo `lysoqa/aschenreich` (öffentlich). Der Soqa Launcher (`../Soulgrind`, Repo `lysoqa/spielhalle`) holt das Spiel aus dem neuesten Release.
+1. `GAME_VERSION` in `js/main.js` erhöhen, committen, pushen.
+2. Zip mit `C:\Windows\System32\tar.exe -a -cf Aschenreich-<version>.zip index.html js` (nicht `Compress-Archive`, wegen `\` als Pfadtrenner).
+3. `gh release create v<version> Aschenreich-<version>.zip --title "Aschenreich <version>" --notes-file <datei.md>`. Patch Notes auf Deutsch, für Spieler.
