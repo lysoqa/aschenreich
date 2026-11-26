@@ -1,37 +1,54 @@
 'use strict';
 // ===== Spielablauf: Zustände, Tiefen, Erfahrung, Speichern, Spielschleife =====
 
-const GAME_VERSION = '0.2.0';
-const SAVE_KEY = 'aschenreich-save-v1';
+const GAME_VERSION = '0.3.0';
+const SLOT_COUNT = 3;
+const slotKey = n => 'aschenreich-slot-' + n;
+// Alter Einzel-Spielstand (bis 0.2.0) wird zu Spielstand 1
+(function migrate() {
+  try {
+    const old = localStorage.getItem('aschenreich-save-v1');
+    if (old && !localStorage.getItem(slotKey(1))) {
+      const d = JSON.parse(old); d.v = 2; d.cls = 'ritter'; d.bar = CLASSES.ritter.bar.slice(); d.known = d.bar.slice();
+      for (const k in d.equip) { const it = d.equip[k]; if (it && it.slot === 'weapon' && !CLASSES.ritter.weapons.includes((BASE_BY_NAME[it.base] || {}).kind)) { d.inv[d.inv.indexOf(null)] = it; d.equip[k] = null; } }
+      localStorage.setItem(slotKey(1), JSON.stringify(d));
+    }
+    if (old) localStorage.removeItem('aschenreich-save-v1');
+  } catch (e) { /* egal */ }
+})();
 
 function xpNeed(l) { return Math.round(90 * Math.pow(l, 1.75)); }
 
 const game = {
   state: 'title', paused: false, time: 0, god: false,
   hoverEnemy: null, hoverItem: null, hoverPortal: false,
-  portalOpen: true, hideNormal: false, fade: 0, deathT: 0, saveT: 0, confirmNew: false,
-  embers: [],
+  portalOpen: true, hideNormal: false, fade: 0, deathT: 0, saveT: 0,
+  embers: [], slot: 1, menu: 'main', pickSlot: 1, pickCls: 'ritter',
 
   // ----- Start -----
-  newGame() {
-    resetPlayer();
+  newGame(cls = 'ritter', slot = 1) {
+    this.slot = slot;
+    resetPlayer(cls);
     Passives.alloc = new Set([0]);
-    player.equip.weapon = baseItem(BASE_BY_NAME['Kurzschwert'], 1);
-    player.equip.body = baseItem(BASE_BY_NAME['Lederwams'], 1);
+    const C = CLASSES[cls];
+    player.equip.weapon = baseItem(BASE_BY_NAME[C.start[0]], 1);
+    player.equip.body = baseItem(BASE_BY_NAME[C.start[1]], 1);
     recalc(); player.life = player.st.maxLife; player.mana = player.st.maxMana;
     this.enterDepth(1);
-    this.state = 'play'; this.confirmNew = false;
+    this.state = 'play'; this.paused = false;
     UI.helpOpen = true;
     this.save();
   },
-  continueGame() {
-    if (!this.load()) return this.newGame();
-    this.state = 'play';
+  continueGame(slot) {
+    if (!this.load(slot)) return;
+    this.state = 'play'; this.paused = false;
   },
+  deleteSlot(n) { try { localStorage.removeItem(slotKey(n)); } catch (e) { /* egal */ } },
+  toTitle() { this.save(); this.paused = false; this.state = 'title'; this.menu = 'slots'; UI.closeAll(); },
 
   enterDepth(d) {
     Level.generate(d);
-    enemies.length = 0; projs.length = 0; ground.length = 0; FX.clear();
+    enemies.length = 0; projs.length = 0; ground.length = 0; zones.length = 0; FX.clear();
     player.x = Level.start.x; player.y = Level.start.y; player.path = []; player.action = null; player.z = 0;
     player.targetEnemy = null; player.targetItem = null;
     for (const r of Level.rooms) {
@@ -75,7 +92,7 @@ const game = {
   respawn() {
     const p = player;
     p.xp = Math.max(0, p.xp - Math.round(xpNeed(p.level) * 0.1));
-    p.dead = false; p.life = p.st.maxLife; p.mana = p.st.maxMana;
+    p.dead = false; p.form = null; p.buffs = {}; recalc(); p.life = p.st.maxLife; p.mana = p.st.maxMana;
     for (const f of p.flasks) { f.charges = f.max; f.active = 0; }
     this.enterDepth(Level.depth);
     this.save();
@@ -90,14 +107,16 @@ const game = {
     if (this.state !== 'play' && this.state !== 'title') return;
     if (!player.st || !player.st.maxLife) return;
     const p = player;
-    const data = { v: 1, level: p.level, xp: p.xp, depth: Level.depth, equip: p.equip, inv: p.inv, passives: [...Passives.alloc], flasks: p.flasks.map(f => f.charges), hideNormal: this.hideNormal };
-    try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch (e) { /* voll oder gesperrt */ }
+    const data = { v: 2, cls: p.cls, bar: p.bar, known: p.known, level: p.level, xp: p.xp, depth: Level.depth, equip: p.equip, inv: p.inv, passives: [...Passives.alloc], flasks: p.flasks.map(f => f.charges), hideNormal: this.hideNormal };
+    try { localStorage.setItem(slotKey(this.slot), JSON.stringify(data)); } catch (e) { /* voll oder gesperrt */ }
   },
-  savedInfo() { try { const d = JSON.parse(localStorage.getItem(SAVE_KEY)); return d && d.v === 1 ? d : null; } catch (e) { return null; } },
-  load() {
-    const d = this.savedInfo(); if (!d) return false;
-    resetPlayer();
+  savedInfo(n) { try { const d = JSON.parse(localStorage.getItem(slotKey(n))); return d && d.v === 2 && CLASSES[d.cls] ? d : null; } catch (e) { return null; } },
+  load(n) {
+    const d = this.savedInfo(n); if (!d) return false;
+    this.slot = n;
+    resetPlayer(d.cls);
     const p = player;
+    p.bar = d.bar || p.bar; p.known = d.known || p.known;
     p.level = d.level; p.xp = d.xp; p.equip = Object.assign(p.equip, d.equip); p.inv = d.inv;
     while (p.inv.length < 50) p.inv.push(null);
     Passives.alloc = new Set(d.passives.filter(id => id < Passives.nodes.length)); Passives.alloc.add(0);
@@ -128,6 +147,7 @@ const game = {
     for (const e of enemies) updateEnemy(e, dt);
     separate();
     updateProjs(dt);
+    updateZones(dt);
     FX.update(dt);
     for (let i = enemies.length - 1; i >= 0; i--) if (!enemies[i].alive && enemies[i].deathT > 1.5) enemies.splice(i, 1);
     for (const g of ground) g.t += dt;
@@ -178,16 +198,17 @@ const game = {
     UI.buttons.length = 0;
     setUITransform();
     ctx.fillStyle = '#000'; ctx.fillRect(0, 0, VW, VH);
-    if (this.state === 'title') { UI.drawTitle(); UI.drawMessages(dt); return; }
+    if (this.state === 'title') { UI.drawTitle(); return; }
 
     setWorldTransform();
     Level.drawFloor();
     this.drawPortalBase();
     for (const g of ground) this.drawGroundItem(g);
+    drawZones();
     FX.drawGround();
     const list = [];
     Level.collectWalls(list, player.x, player.y);
-    for (const e of enemies) if (this.visible(e.x, e.y)) list.push({ d: e.x + e.y, f: () => drawEnemy(e) });
+    for (const e of enemies) if (this.visible(e.x, e.y)) list.push({ d: e.x + e.y, f: () => { drawEnemy(e); drawStatus(e); } });
     list.push({ d: player.x + player.y, f: drawHero });
     for (const p of projs) list.push({ d: p.x + p.y, f: () => drawProj(p) });
     list.push({ d: Level.exit.x + Level.exit.y, f: () => this.drawPortal() });
@@ -195,6 +216,7 @@ const game = {
     for (const o of list) o.f();
     FX.drawParticles();
     FX.drawTop();
+    drawZonesTop();
 
     // Licht
     Light.add(player.x, player.y, 340, 1);
@@ -203,13 +225,18 @@ const game = {
       Light.add(t.x, t.y, 190 * fl, 0.85); Light.glow(t.x, t.y, 30, 30 * fl, 'rgba(255,130,40,0.35)');
     }
     if (this.portalOpen) { Light.add(Level.exit.x, Level.exit.y, 220, 0.9); Light.glow(Level.exit.x, Level.exit.y, 30, 50, 'rgba(70,140,255,0.3)'); }
-    for (const p of projs) if (p.kind !== 'arrow') { Light.add(p.x, p.y, 130, 0.8); Light.glow(p.x, p.y, p.zh, 26, p.kind === 'fire' ? 'rgba(255,120,30,0.5)' : 'rgba(200,60,255,0.45)'); }
+    const PROJ_GLOW = { fire: 'rgba(255,120,30,0.5)', wave: 'rgba(255,110,30,0.55)', orb: 'rgba(200,60,255,0.45)', arcane: 'rgba(170,120,255,0.45)', ice: 'rgba(150,210,255,0.4)', poison: 'rgba(120,220,80,0.35)', tornado: 'rgba(180,230,210,0.25)' };
+    for (const p of projs) if (PROJ_GLOW[p.kind]) { Light.add(p.x, p.y, 130, 0.8); Light.glow(p.x, p.y, p.zh, 26, PROJ_GLOW[p.kind]); }
+    for (const z of zones) if (z.t >= z.delay && (z.kind === 'burn' || z.kind === 'lava' || z.kind === 'moon' || z.kind === 'meteor')) { Light.add(z.x, z.y, 160, 0.8); Light.glow(z.x, z.y, 6, 40, z.kind === 'moon' ? 'rgba(180,200,255,0.3)' : 'rgba(255,110,30,0.3)'); }
+    if (player.cls === 'ritter' && !player.form) Light.glow(player.x, player.y, 26, 26, 'rgba(255,110,30,0.28)');
+    if (player.buffs.phoenix) Light.glow(player.x, player.y, 10, 60, 'rgba(255,120,30,0.3)');
     for (const f of FX.fx) {
       if (f.type === 'explo') Light.add(f.x, f.y, 260 * (1 - f.t / f.dur), 1);
       if (f.type === 'nova') Light.add(f.x, f.y, 280 * (1 - f.t / f.dur), 0.8);
       if (f.type === 'bolt') for (const s of f.segs) Light.add(s[2], s[3], 150, 0.8);
     }
     for (const g of ground) if (g.item.rarity >= 2) Light.add(g.x, g.y, 70, 0.6);
+    if (player.form) Light.add(player.x, player.y, 120, 0.6);
     Light.render(0.93);
 
     setUITransform();
@@ -224,6 +251,7 @@ const game = {
     UI.drawHud();
     if (UI.invOpen) UI.drawInventory();
     if (UI.charOpen) UI.drawChar();
+    if (UI.skillsOpen) UI.drawSkills();
     if (UI.hoverInv) UI.itemTooltip(UI.hoverInv.item, UI.hoverInv.equipped);
     if (UI.treeOpen) Passives.draw();
     UI.drawMessages(dt);
@@ -264,7 +292,7 @@ const game = {
     const x = isoX(g.x, g.y), y = isoY(g.x, g.y), it = g.item, k = Math.min(1, g.t * 3);
     const hop = Math.sin(k * Math.PI) * 18;
     if (it.rarity >= 2) { // Lichtstrahl
-      const col = it.rarity === 3 ? '255,140,50' : '255,240,120';
+      const col = it.rarity === 4 ? '46,216,195' : it.rarity === 3 ? '255,140,50' : '255,240,120';
       const gr = ctx.createLinearGradient(0, y - 120, 0, y);
       gr.addColorStop(0, `rgba(${col},0)`); gr.addColorStop(1, `rgba(${col},0.35)`);
       ctx.fillStyle = gr; ctx.fillRect(x - 4, y - 120, 8, 120);

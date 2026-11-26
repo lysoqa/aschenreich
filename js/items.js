@@ -1,8 +1,8 @@
 'use strict';
 // ===== Gegenstände: Grundtypen, Affixe, Einzigartige, Erzeugung, Texte =====
 
-const RARITY_COL = ['#c8c8c8', '#8888ff', '#ffff77', '#d0702a'];
-const RARITY_NAME = ['Normal', 'Magisch', 'Selten', 'Einzigartig'];
+const RARITY_COL = ['#c8c8c8', '#8888ff', '#ffff77', '#d0702a', '#2ed8c3'];
+const RARITY_NAME = ['Normal', 'Magisch', 'Selten', 'Einzigartig', 'Fertigkeitsrune'];
 
 // Statistik-Texte. # = Wert. "erhöht" wird bei negativen Werten zu "verringert".
 const STAT_TEXT = {
@@ -35,6 +35,10 @@ const BASES = [
   { slot: 'weapon', n: 'Dolch', dmg: [3, 8], aps: 1.6, lvl: 1, kind: 'dagger', imp: { crit: 3 } },
   { slot: 'weapon', n: 'Zauberstab', dmg: [2, 6], aps: 1.4, lvl: 1, kind: 'wand', imp: { incSpell: 15 } },
   { slot: 'weapon', n: 'Runenstab', dmg: [4, 10], aps: 1.25, lvl: 10, kind: 'staff', imp: { incSpell: 30 } },
+  { slot: 'weapon', n: 'Kurzbogen', dmg: [3, 9], aps: 1.35, lvl: 1, kind: 'bow' },
+  { slot: 'weapon', n: 'Jagdbogen', dmg: [6, 14], aps: 1.25, lvl: 6, kind: 'bow', imp: { crit: 2 } },
+  { slot: 'weapon', n: 'Kompositbogen', dmg: [9, 20], aps: 1.2, lvl: 11, kind: 'bow', imp: { atkSpeed: 8 } },
+  { slot: 'weapon', n: 'Eichenstab', dmg: [4, 9], aps: 1.2, lvl: 1, kind: 'staff', imp: { lifeRegen: 1 } },
   { slot: 'helm', n: 'Lederkappe', arm: 6, lvl: 1 },
   { slot: 'helm', n: 'Eisenhelm', arm: 16, lvl: 5 },
   { slot: 'helm', n: 'Hornkrone', arm: 28, lvl: 12 },
@@ -88,6 +92,9 @@ const UNIQUES = [
   { name: 'Auge der Tiefe', base: 'Lapisamulett', mods: [['rarity', 40], ['crit', 2], ['mana', 20]], flavor: 'Es blinzelt nie.' },
   { name: 'Blutsiegel', base: 'Rubinring', mods: [['leech', 3], ['life', 25], ['lifeOnKill', 6]], flavor: 'Ein Schwur, mit Blut besiegelt.' },
   { name: 'Mantel der Stille', base: 'Gewand', mods: [['evasion', 15], ['incDmg', 20], ['mana', 40]], flavor: 'Kein Laut. Kein Schatten. Kein Zeuge.' },
+  { name: 'Flüsternde Sehne', base: 'Jagdbogen', mods: [['atkSpeed', 20], ['addDmg', 5], ['moveSpeed', 10], ['evasion', 6]], flavor: 'Der Pfeil ist schon da, bevor der Bogen singt.' },
+  { name: 'Wurzel der Welt', base: 'Eichenstab', mods: [['incPhys', 40], ['life', 40], ['lifeRegen', 3]], flavor: 'Älter als die Tiefe selbst.' },
+  { name: 'Stab des Sternenfalls', base: 'Runenstab', mods: [['incSpell', 50], ['castSpeed', 12], ['mana', 30]], flavor: 'Er erinnert sich an den Himmel.' },
   { name: 'Splitterzahn', base: 'Dolch', mods: [['crit', 4], ['critMulti', 40], ['atkSpeed', 15]], flavor: 'Klein. Schnell. Endgültig.' },
 ];
 
@@ -116,8 +123,11 @@ function baseItem(b, ilvl) {
   };
 }
 
+// Waffen nur passend zur Klasse des Helden
+function baseAllowed(b) { return b.slot !== 'weapon' || !player.cls || CLASSES[player.cls].weapons.includes(b.kind); }
+
 function makeUnique(ilvl) {
-  const u = pick(UNIQUES), b = BASE_BY_NAME[u.base];
+  const u = pick(UNIQUES.filter(u => baseAllowed(BASE_BY_NAME[u.base]))), b = BASE_BY_NAME[u.base];
   const it = baseItem(b, Math.max(ilvl, b.lvl));
   it.rarity = 3; it.name = u.name; it.flavor = u.flavor;
   it.mods = u.mods.map(([s, v]) => [s, v]);
@@ -127,7 +137,7 @@ function makeUnique(ilvl) {
 function makeItem(ilvl, bonus = 0, force = null) {
   let rar = force ?? rollRarity(bonus);
   if (rar === 3) return makeUnique(ilvl);
-  const pool = BASES.filter(b => b.lvl <= ilvl + 1);
+  const pool = BASES.filter(b => b.lvl <= ilvl + 1 && baseAllowed(b));
   const b = pick(pool);
   const it = baseItem(b, ilvl);
   it.rarity = rar;
@@ -147,9 +157,25 @@ function makeItem(ilvl, bonus = 0, force = null) {
   return it;
 }
 
+// Fertigkeitsrune: eine Fertigkeit, die man lernen kann (bevorzugt noch unbekannte)
+function makeRune(ilvl) {
+  const pool = runePool(player.cls), unknown = pool.filter(id => !player.known.includes(id));
+  const id = pick(unknown.length && Math.random() < 0.85 ? unknown : pool);
+  if (!id) return null;
+  return { id: ITEM_ID++, slot: 'skill', skill: id, base: 'Fertigkeitsrune', name: 'Rune: ' + SKILLS[id].name, rarity: 4, ilvl, mods: [], implicit: [] };
+}
+
 // Zeilen für den Tooltip
 function itemLines(it) {
   const L = [], col = RARITY_COL[it.rarity];
+  if (it.slot === 'skill') {
+    const s = SKILLS[it.skill], who = s.cls === 'all' ? 'Alle Klassen' : CLASSES[s.cls] ? CLASSES[s.cls].name : s.cls;
+    L.push({ t: s.name, c: col, size: 16, bold: true }, { t: 'Fertigkeitsrune · ' + who, c: '#7ab8b0' }, { sep: true }, { t: s.desc, c: '#cfcfcf' });
+    if (s.mana) L.push({ t: 'Manakosten: ' + s.mana, c: '#8af' });
+    if (s.cd) L.push({ t: 'Abklingzeit: ' + String(s.cd).replace('.', ',') + ' s', c: '#aaa' });
+    L.push({ sep: true }, { t: player.known.includes(it.skill) ? 'Schon bekannt' : 'Im Inventar anklicken zum Lernen', c: player.known.includes(it.skill) ? '#c88' : '#7c7' });
+    return L;
+  }
   L.push({ t: it.name, c: col, size: 16, bold: true });
   if (it.rarity >= 2) L.push({ t: it.base, c: col, size: 15 });
   L.push({ sep: true });
@@ -179,9 +205,16 @@ function drawItemIcon(it, cx, cy, size) {
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   const metal = it.rarity === 3 ? '#d8a070' : '#c4cad0';
   switch (it.slot) {
+    case 'skill':
+      ctx.fillStyle = '#16302c'; ctx.beginPath(); for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2 + 0.52; ctx.lineTo(Math.cos(a) * 17, Math.sin(a) * 17); } ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = '#2ed8c3'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.restore(); drawSkillIcon(it.skill, cx, cy, s * 0.75); return;
     case 'weapon':
       ctx.rotate(-Math.PI / 4);
-      if (b.kind === 'axe') {
+      if (b.kind === 'bow') {
+        ctx.rotate(Math.PI / 4); ctx.strokeStyle = '#6a4424'; ctx.lineWidth = 3.5; ctx.beginPath(); ctx.moveTo(-6, -17); ctx.quadraticCurveTo(12, 0, -6, 17); ctx.stroke();
+        ctx.strokeStyle = '#e0d8c0'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(-6, -17); ctx.lineTo(-6, 17); ctx.stroke();
+      } else if (b.kind === 'axe') {
         ctx.fillStyle = '#6b4a2a'; ctx.fillRect(-2, -18, 4, 36);
         ctx.fillStyle = metal; ctx.beginPath(); ctx.moveTo(2, -16); ctx.quadraticCurveTo(16, -12, 14, 2); ctx.lineTo(2, -4); ctx.closePath(); ctx.fill();
       } else if (b.kind === 'wand' || b.kind === 'staff') {

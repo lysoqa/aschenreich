@@ -5,7 +5,7 @@ Der Nutzer vibecodet, spricht Deutsch, ist kein Profi. Kurz und verständlich er
 
 ## Technik
 - Reines JavaScript + Canvas, kein Build. `index.html` lädt `js/*.js` als klassische Scripts (Reihenfolge beachten).
-- Start: `index.html` im Browser öffnen. Spielstand im localStorage (`aschenreich-save-v1`).
+- Start: `index.html` im Browser öffnen. 3 Spielstände im localStorage (`aschenreich-slot-1` bis `-3`).
 - Isometrie: Welt in Kacheln (x/y), `isoX/isoY` in `core.js`. Zeichnen sortiert nach `x + y`.
 
 | Datei | Inhalt |
@@ -15,7 +15,9 @@ Der Nutzer vibecodet, spricht Deutsch, ist kein Profi. Kurz und verständlich er
 | `js/level.js` | Kartenerzeugung, Boden, Wände, Fackeln, Licht/Finsternis |
 | `js/items.js` | Grundtypen, Affixe, Einzigartige, Tooltip-Texte, Symbole |
 | `js/passives.js` | Passivbaum (Knoten und Werte) |
-| `js/entities.js` | Fertigkeiten (`SKILLS`), Gegner (`ENEMY_TYPES`, `MON_MODS`), Heldenwerte (`recalc`), Kampf, Zeichnen |
+| `js/classes.js` | 4 Klassen (`CLASSES`: Werte, Startausrüstung, Leiste), Druiden-Gestalten (`FORMS`), Aussehen aller Figuren |
+| `js/skills.js` | Alle Fertigkeiten (`SKILLS`, Werte und Wirkung), Runen-Pool, Fertigkeits-Symbole |
+| `js/entities.js` | Gegner (`ENEMY_TYPES`, `MON_MODS`, `RUNE_CHANCE`), Heldenwerte (`recalc`), Steuerung, Kampf, Geschosse, Bodenzonen, Zeichnen |
 | `js/ui.js` | HUD, Inventar, Charakterwerte, Minikarte, Hilfe, Menüs |
 | `js/main.js` | Spielschleife, Tiefen, Gegnergruppen (`spawnPack`), Erfahrung (`xpNeed`), Speichern |
 

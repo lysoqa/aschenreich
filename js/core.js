@@ -101,6 +101,7 @@ window.addEventListener('keydown', e => {
   if (!Input.keys[k]) Input.pressed[k] = true;
   Input.keys[k] = true; Input.shift = e.shiftKey; Input.ctrl = e.ctrlKey;
   if (k === 'tab' || k === ' ' || k === 'alt') e.preventDefault();
+  if (e.ctrlKey && ['w', 'r', 'q', 'e', 's', 'd', 'p'].includes(k)) e.preventDefault(); // Strg+W schließt sonst das Fenster
 });
 window.addEventListener('keyup', e => { Input.keys[keyName(e)] = false; Input.shift = e.shiftKey; Input.ctrl = e.ctrlKey; });
 window.addEventListener('blur', () => { Input.keys = {}; Input.left = Input.right = false; });
@@ -172,6 +173,7 @@ const Sfx = {
       case 'slam': this.noise(0.4, 0.45, 300); this.tone(70, 0.35, 'sine', 0.45, 35); break;
       case 'nomana': this.tone(150, 0.1, 'square', 0.1); break;
       case 'click': this.tone(800, 0.04, 'triangle', 0.12); break;
+      case 'roar': this.noise(0.6, 0.35, 380); this.tone(110, 0.55, 'sawtooth', 0.12, 60); break;
     }
   }
 };

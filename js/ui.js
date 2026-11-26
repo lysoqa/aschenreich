@@ -8,10 +8,29 @@ const EQUIP_SLOTS = {
   gloves: [22, 214, 72, 72, 'Handschuhe'], boots: [286, 214, 72, 72, 'Stiefel'],
 };
 const SLOT_OF = { weapon: ['weapon'], helm: ['helm'], body: ['body'], gloves: ['gloves'], boots: ['boots'], ring: ['ring1', 'ring2'], amulet: ['amulet'] };
-const SKILL_COL = { hieb: '#9aa4b0', feuerball: '#ff7a20', sprung: '#c8a060', frost: '#7cc8ff', blitz: '#a88cff' };
 
 // Tasten der Fertigkeiten hängen von der Laufsteuerung ab (bei WASD ist W belegt)
-function skillKey(id) { const w = Settings.move === 'wasd'; return { hieb: 'LMT', feuerball: 'RMT', sprung: 'Q', frost: w ? 'E' : 'W', blitz: w ? 'R' : 'E' }[id]; }
+function skillKey(i) { const w = Settings.move === 'wasd'; return ['LMT', 'RMT', 'Q', w ? 'E' : 'W', w ? 'R' : 'E'][i]; }
+
+// Tooltip-Zeilen einer Fertigkeit
+function skillLines(id, key) {
+  const s = SKILLS[id], st = player.st;
+  const L = [{ t: s.name, c: '#e8d6a8', size: 16, bold: true }, { t: { attack: 'Angriff', spell: 'Zauber', form: 'Gestalt-Angriff', buff: 'Fähigkeit' }[s.type] + (key ? ' · Taste ' + key : ''), c: '#888' }, { sep: true }];
+  wrapText(s.desc, 300, 14).forEach(t => L.push({ t, c: '#ccc' }));
+  if (s.mana) L.push({ t: 'Manakosten: ' + s.mana, c: '#8af' });
+  if (s.cd) L.push({ t: 'Abklingzeit: ' + String(s.cd).replace('.', ',') + ' s', c: '#aaa' });
+  if (s.base) { const m = s.type === 'form' ? st.natMult * (s.mult || 1) : st.spellMult; L.push({ t: 'Schaden: ' + Math.round(s.base[0] * m) + '–' + Math.round(s.base[1] * m), c: '#ccc' }); }
+  else if (s.mult) L.push({ t: Math.round(s.mult * 100) + '% des Waffenschadens', c: '#ccc' });
+  return L;
+}
+
+// Text in Zeilen umbrechen
+function wrapText(str, maxW, size) {
+  const out = []; let line = '';
+  for (const w of str.split(' ')) { const t = line ? line + ' ' + w : w; if (textW(t, size) > maxW && line) { out.push(line); line = w; } else line = t; }
+  if (line) out.push(line);
+  return out;
+}
 
 // Gold-Farbverlauf für Rahmen
 function goldGrad(x0, y0, x1, y1) {
@@ -31,7 +50,7 @@ function ornateFrame(x, y, w, h, bg = 'rgba(14,11,9,0.94)') {
 }
 
 const UI = {
-  invOpen: false, charOpen: false, treeOpen: false, helpOpen: false, mapBig: false, optionsOpen: false,
+  invOpen: false, charOpen: false, treeOpen: false, helpOpen: false, mapBig: false, optionsOpen: false, skillsOpen: false, skillSel: 4, confirm: null,
   capture: false, buttons: [], hoverInv: null, msgs: [], hudTip: null,
 
   msg(t, col = '#ffe9a8') { this.msgs.push({ t, col, time: 3.5 }); },
@@ -45,11 +64,12 @@ const UI = {
     const P = Input.pressed;
     if (P.escape) {
       if (this.optionsOpen) this.optionsOpen = false;
-      else if (this.treeOpen || this.invOpen || this.charOpen || this.helpOpen || this.mapBig) { this.treeOpen = this.invOpen = this.charOpen = this.helpOpen = this.mapBig = false; }
+      else if (this.treeOpen || this.invOpen || this.charOpen || this.helpOpen || this.mapBig || this.skillsOpen) { this.treeOpen = this.invOpen = this.charOpen = this.helpOpen = this.mapBig = this.skillsOpen = false; }
       else game.paused = !game.paused;
     }
     if (!game.paused && !this.optionsOpen) {
       if (P.i) this.invOpen = !this.invOpen;
+      if (P.k) this.skillsOpen = !this.skillsOpen;
       if (P.c) this.charOpen = !this.charOpen;
       if (P.p) this.treeOpen = !this.treeOpen;
       if (P.h) this.helpOpen = !this.helpOpen;
@@ -59,7 +79,7 @@ const UI = {
     const o = this.invOrigin();
     this.capture = game.paused || this.optionsOpen || this.treeOpen || this.helpOpen ||
       (this.invOpen && Input.mx >= o.x && Input.my >= o.y && Input.my <= o.y + INV_H) ||
-      (this.charOpen && Input.mx <= 300 && Input.my <= 470) || this.overHud();
+      (this.charOpen && Input.mx <= 300 && Input.my <= 470) || (this.skillsOpen && this.inRect(this.skillsRect())) || this.overHud();
     if (this.helpOpen && Input.leftPressed) this.helpOpen = false;
     this.hoverInv = null;
     if (this.treeOpen) { Passives.update(); return; }
@@ -93,13 +113,27 @@ const UI = {
       const it = p.inv[i];
       if (!it || !this.inRect(this.gridRect(i))) continue;
       this.hoverInv = { item: it, equipped: false };
+      if (Input.leftPressed && !Input.ctrl && it.slot === 'skill') { this.learnRune(i); continue; }
       if (Input.leftPressed && Input.ctrl) { p.inv[i] = null; this.msg(`${it.name} zerstört`, '#c88'); Sfx.play('drop'); }
       else if (Input.leftPressed) { this.equip(i); }
     }
   },
 
+  learnRune(i) {
+    const p = player, it = p.inv[i], s = SKILLS[it.skill];
+    if (s.cls !== 'all' && s.cls !== p.cls) { this.msg(s.name + ' gehört zu einer anderen Klasse', '#f99'); return; }
+    p.inv[i] = null;
+    if (p.known.includes(it.skill)) { this.msg(s.name + ' kennst du schon', '#ccc'); return; }
+    p.known.push(it.skill);
+    const free = p.bar.indexOf(null);
+    if (free >= 0) p.bar[free] = it.skill;
+    this.msg('Neue Fertigkeit: ' + s.name + (free >= 0 ? ' (Taste ' + skillKey(free) + ')' : ' – im Fertigkeiten-Fenster (K) ablegen'), '#2ed8c3');
+    Sfx.play('level'); game.save();
+  },
+
   equip(i) {
     const p = player, it = p.inv[i], slots = SLOT_OF[it.slot];
+    if (it.slot === 'weapon' && !CLASSES[p.cls].weapons.includes((BASE_BY_NAME[it.base] || {}).kind)) { this.msg(CLASSES[p.cls].name + ' kann diese Waffe nicht führen', '#f99'); return; }
     const slot = slots.find(s => !p.equip[s]) || slots[0];
     p.inv[i] = p.equip[slot]; p.equip[slot] = it;
     recalc(); Sfx.play('pickup');
@@ -130,7 +164,7 @@ const UI = {
     const L = itemLines(it);
     if (!equipped && this.invOpen) L.push({ sep: true }, { t: 'Klick: anlegen   ·   Strg+Klick: zerstören', c: '#777', size: 12 });
     const box = this.tooltip(L, Input.mx + 18, Input.my + 12);
-    if (!equipped) { // Vergleich mit Angelegtem
+    if (!equipped && it.slot !== 'skill') { // Vergleich mit Angelegtem
       const cur = SLOT_OF[it.slot].map(s => player.equip[s]).find(Boolean);
       if (cur) {
         let x2 = box.x - 240; if (x2 < 6) x2 = box.x + box.w + 8;
@@ -155,15 +189,16 @@ const UI = {
     this.globe(H.rx, H.cy, H.R, p.mana / st.maxMana, ['#6a9aff', '#1a2e9a', '#05092a'], Math.floor(p.mana), st.maxMana, 'Mana', p.flasks[1].active > 0);
 
     // Fertigkeiten in der Mitte
-    const sw = 54, sx = VW / 2 - (SKILL_ORDER.length * sw) / 2 + 3, sy = H.top + 20;
-    SKILL_ORDER.forEach((id, i) => this.skillSlot(sx + i * sw, sy, id));
+    const sw = 54, sx = VW / 2 - (5 * sw) / 2 + 3, sy = H.top + 20;
+    for (let i = 0; i < 5; i++) this.skillSlot(sx + i * sw, sy, i);
+    if (p.form) text(FORMS[p.form].name.toUpperCase(), sx - 100, H.top - 8, { size: 13, color: FORMS[p.form].col, align: 'right', bold: true });
     // Fläschchen links davon
     p.flasks.forEach((f, i) => this.flask(sx - 88 + i * 36, sy - 4, f, String(i + 1)));
     // Menü-Knöpfe rechts davon
     const mb = [['inv', 'Inventar', 'I', () => { this.invOpen = !this.invOpen; }], ['char', 'Charakter', 'C', () => { this.charOpen = !this.charOpen; }],
-      ['tree', 'Passivbaum', 'P', () => { this.treeOpen = !this.treeOpen; }], ['help', 'Hilfe', 'H', () => { this.helpOpen = true; }]];
-    const bx = sx + SKILL_ORDER.length * sw + 22;
-    mb.forEach(([icon, name, key, fn], i) => this.menuButton(bx + (i % 2) * 32, sy + Math.floor(i / 2) * 26, icon, `${name} (${key})`, fn));
+      ['tree', 'Passivbaum', 'P', () => { this.treeOpen = !this.treeOpen; }], ['skills', 'Fertigkeiten', 'K', () => { this.skillsOpen = !this.skillsOpen; }], ['help', 'Hilfe', 'H', () => { this.helpOpen = true; }]];
+    const bx = sx + 5 * sw + 18;
+    mb.forEach(([icon, name, key, fn], i) => this.menuButton(bx + (i % 3) * 30, sy + Math.floor(i / 3) * 26, icon, `${name} (${key})`, fn));
 
     // Passivpunkte
     const pts = Passives.points();
@@ -277,40 +312,38 @@ const UI = {
     }
   },
 
-  skillSlot(x, y, id) {
-    const s = SKILLS[id], cd = player.cds[id] || 0, S = 48, cx = x + S / 2, cy = y + S / 2;
-    const col = SKILL_COL[id];
-    ctx.fillStyle = '#050403'; ctx.fillRect(x - 3, y - 3, S + 6, S + 6);
-    const bg = ctx.createRadialGradient(cx, cy, 2, cx, cy, S * 0.75);
-    bg.addColorStop(0, col + '55'); bg.addColorStop(1, '#0e0b08');
-    ctx.fillStyle = bg; ctx.fillRect(x, y, S, S);
-    drawSkillIcon(id, cx, cy);
-    if (cd > 0) {
-      const k = cd / (s.cd * (1 - player.st.cdr / 100));
-      ctx.save(); ctx.beginPath(); ctx.rect(x, y, S, S); ctx.clip();
-      ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, S, -Math.PI / 2, -Math.PI / 2 + k * Math.PI * 2); ctx.closePath(); ctx.fill();
-      ctx.restore();
-      text(cd.toFixed(1).replace('.', ','), cx, cy + 6, { size: 16, color: '#fff', align: 'center', bold: true });
-    }
-    if (player.mana < s.mana) { ctx.fillStyle = 'rgba(20,40,160,0.5)'; ctx.fillRect(x, y, S, S); }
-    // abgeschrägter Rahmen
-    ctx.lineWidth = 2; ctx.strokeStyle = goldGrad(x, y, x + S, y + S); ctx.strokeRect(x - 1, y - 1, S + 2, S + 2);
+  skillSlot(x, y, i) {
+    const id = activeBar()[i], S = 48, cx = x + S / 2, cy = y + S / 2, key = skillKey(i);
     const hov = Input.mx >= x && Input.mx < x + S && Input.my >= y && Input.my < y + S;
+    ctx.fillStyle = '#050403'; ctx.fillRect(x - 3, y - 3, S + 6, S + 6);
+    if (!id) {
+      ctx.fillStyle = '#0e0b08'; ctx.fillRect(x, y, S, S);
+      text('frei', cx, cy + 4, { size: 11, color: '#4a4030', align: 'center' });
+    } else {
+      const s = SKILLS[id], cd = player.cds[id] || 0;
+      const bg = ctx.createRadialGradient(cx, cy, 2, cx, cy, S * 0.75);
+      bg.addColorStop(0, s.col + '55'); bg.addColorStop(1, '#0e0b08');
+      ctx.fillStyle = bg; ctx.fillRect(x, y, S, S);
+      drawSkillIcon(id, cx, cy);
+      if (cd > 0) {
+        const k = Math.min(1, cd / (s.cd * (1 - player.st.cdr / 100)));
+        ctx.save(); ctx.beginPath(); ctx.rect(x, y, S, S); ctx.clip();
+        ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, S, -Math.PI / 2, -Math.PI / 2 + k * Math.PI * 2); ctx.closePath(); ctx.fill();
+        ctx.restore();
+        text(cd.toFixed(1).replace('.', ','), cx, cy + 6, { size: 16, color: '#fff', align: 'center', bold: true });
+      }
+      if (player.mana < s.mana) { ctx.fillStyle = 'rgba(20,40,160,0.5)'; ctx.fillRect(x, y, S, S); }
+      if (s.mana) text(String(s.mana), x + S - 3, y + 11, { size: 10, color: '#8ab0ff', align: 'right', bold: true });
+      if (hov) this.hudTip = { lines: skillLines(id, key), x: x - 70, y: y - 220 };
+    }
+    ctx.lineWidth = 2; ctx.strokeStyle = goldGrad(x, y, x + S, y + S); ctx.strokeRect(x - 1, y - 1, S + 2, S + 2);
     if (hov) { ctx.strokeStyle = '#fff0c0'; ctx.lineWidth = 1; ctx.strokeRect(x + 1.5, y + 1.5, S - 3, S - 3); }
-    // Taste
-    const key = skillKey(id), kw = textW(key, 10, true) + 8;
+    if (hov && !id) this.hudTip = { lines: [{ t: 'Freier Platz', c: '#e8d6a8', bold: true }, { t: 'Finde Fertigkeitsrunen und lege sie', c: '#aaa' }, { t: 'im Fertigkeiten-Fenster (K) hier ab.', c: '#aaa' }], x: x - 70, y: y - 100 };
+    const kw = textW(key, 10, true) + 8;
     ctx.fillStyle = 'rgba(8,6,4,0.92)'; ctx.fillRect(x + S / 2 - kw / 2, y + S - 7, kw, 13);
     ctx.strokeStyle = '#8a6a30'; ctx.lineWidth = 1; ctx.strokeRect(x + S / 2 - kw / 2 + 0.5, y + S - 6.5, kw - 1, 12);
     text(key, x + S / 2, y + S + 3, { size: 10, color: '#ffe9a8', align: 'center', bold: true, shadow: false });
-    if (s.mana) text(String(s.mana), x + S - 3, y + 11, { size: 10, color: '#8ab0ff', align: 'right', bold: true });
-    if (hov) {
-      const L = [{ t: s.name, c: '#e8d6a8', size: 16, bold: true }, { t: (s.type === 'attack' ? 'Angriff' : 'Zauber') + ' · Taste ' + key, c: '#888' }, { sep: true }, { t: s.desc, c: '#ccc' }];
-      if (s.mana) L.push({ t: `Manakosten: ${s.mana}`, c: '#8af' });
-      if (s.cd) L.push({ t: `Abklingzeit: ${String(s.cd).replace('.', ',')} s`, c: '#aaa' });
-      if (s.base) { const a = Math.round(s.base[0] * player.st.spellMult), b = Math.round(s.base[1] * player.st.spellMult); L.push({ t: `Schaden: ${a}–${b}`, c: '#ccc' }); }
-      if (s.mult) L.push({ t: `${Math.round(s.mult * 100)}% des Waffenschadens`, c: '#ccc' });
-      this.hudTip = { lines: L, x: x - 70, y: y - 200 };
-    }
+    if (!player.form) this.buttons.push({ r: [x, y, S, S], fn: () => { this.skillsOpen = true; this.skillSel = i; } });
   },
 
   menuButton(x, y, icon, name, fn) {
@@ -321,6 +354,7 @@ const UI = {
     ctx.strokeStyle = c; ctx.fillStyle = c; ctx.lineWidth = 1.5;
     if (icon === 'inv') { ctx.strokeRect(mx - 6, my - 3, 12, 9); ctx.beginPath(); ctx.arc(mx, my - 3, 3.5, Math.PI, 0); ctx.stroke(); }
     else if (icon === 'char') { circle(mx, my - 4, 3); ctx.beginPath(); ctx.arc(mx, my + 7, 6, Math.PI, 0); ctx.fill(); }
+    else if (icon === 'skills') { ctx.beginPath(); for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2 + 0.52; ctx.lineTo(mx + Math.cos(a) * 7, my + Math.sin(a) * 7); } ctx.closePath(); ctx.stroke(); circle(mx, my, 2.2); }
     else if (icon === 'tree') { for (const [a, b] of [[0, -6], [-6, 4], [6, 4]]) { ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(mx + a, my + b); ctx.stroke(); circle(mx + a, my + b, 2); } circle(mx, my, 2.5); }
     else text('?', mx, my + 5, { size: 14, color: c, align: 'center', bold: true, shadow: false });
     if (hov) this.hudTip = { lines: [{ t: name, c: '#ffe9a8' }], x: x - 60, y: y - 50 };
@@ -367,7 +401,7 @@ const UI = {
   drawChar() {
     const st = player.st, x = 10, y = 10, w = 290, h = 460;
     ornateFrame(x, y, w, h);
-    text('Charakter', x + w / 2, y + 32, { size: 20, color: '#e8d6a8', align: 'center', bold: true });
+    text(CLASSES[player.cls].name, x + w / 2, y + 32, { size: 20, color: CLASSES[player.cls].col, align: 'center', bold: true });
     const dr = Math.round(Math.min(0.75, st.armour / (st.armour + 10 * 10 * Math.pow(1.15, Level.depth - 1))) * 100);
     const rows = [
       ['Stufe', player.level], ['Erfahrung', `${player.xp} / ${xpNeed(player.level)}`], null,
@@ -488,13 +522,11 @@ const UI = {
     ornateFrame(x, y, w, h);
     text('Steuerung', VW / 2, y + 40, { size: 24, color: '#e8d6a8', align: 'center', bold: true });
     const rows = wasd ? [
-      ['W A S D', 'Laufen'], ['Linksklick (halten)', 'Klingenhieb Richtung Maus, Beute aufheben'], ['Rechtsklick', 'Feuerball'],
-      ['Q / E / R', 'Sprungschlag / Frostring / Kettenblitz'],
+      ['W A S D', 'Laufen (auch beim Angreifen)'], ['Linksklick (halten)', 'Grundangriff Richtung Maus, Beute'], ['RMT / Q / E / R', 'Fertigkeiten der Leiste'],
     ] : [
-      ['Linksklick (halten)', 'Laufen, Gegner angreifen, Beute aufheben'], ['Shift + Linksklick', 'Angreifen, ohne zu laufen'], ['Rechtsklick', 'Feuerball'],
-      ['Q / W / E', 'Sprungschlag / Frostring / Kettenblitz'],
+      ['Linksklick (halten)', 'Laufen, Gegner angreifen, Beute'], ['Shift + Linksklick', 'Angreifen, ohne zu laufen'], ['RMT / Q / W / E', 'Fertigkeiten der Leiste'],
     ];
-    rows.push(['1 / 2', 'Lebens- / Manafläschchen'], ['I / C / P', 'Inventar / Charakter / Passivbaum'], ['Tab', 'Große Karte'],
+    rows.push(['1 / 2', 'Lebens- / Manafläschchen'], ['I / C / P / K', 'Inventar / Charakter / Passivbaum / Fertigk.'], ['Tab', 'Große Karte'],
       ['Z', 'Normale Gegenstände ausblenden'], ['Esc', 'Fenster schließen / Pause / Optionen']);
     rows.forEach((r, i) => {
       text(r[0], x + 40, y + 88 + i * 28, { size: 15, color: '#ffe9a8', bold: true });
@@ -554,27 +586,140 @@ const UI = {
     return false;
   },
 
+  closeAll() { this.invOpen = this.charOpen = this.treeOpen = this.helpOpen = this.mapBig = this.optionsOpen = this.skillsOpen = false; this.confirm = null; this.msgs = []; },
+
+  // ----- Fertigkeiten-Fenster (K) -----
+  skillsRect() { const w = 540, h = 430; return [10 + (this.charOpen ? 300 : 0), Math.max(10, (VH - 150 - h) / 2), w, h]; },
+  drawSkills() {
+    const [x, y, w, h] = this.skillsRect(), p = player, tips = [];
+    ornateFrame(x, y, w, h);
+    text('Fertigkeiten', x + w / 2, y + 32, { size: 20, color: '#e8d6a8', align: 'center', bold: true });
+    const locked = !!p.form;
+    if (this.skillSel == null) this.skillSel = 4;
+    for (let i = 0; i < 5; i++) {
+      const r = [x + 34 + i * 96, y + 56, 64, 64], id = p.bar[i], sel = this.skillSel === i && !locked, hov = this.inRect(r);
+      ctx.fillStyle = sel ? '#3a2c16' : '#120e0a'; ctx.fillRect(...r);
+      if (id) drawSkillIcon(id, r[0] + 32, r[1] + 32, 1.2); else text('frei', r[0] + 32, r[1] + 37, { size: 13, color: '#5a5040', align: 'center' });
+      ctx.strokeStyle = sel ? '#ffe9a8' : hov ? '#c9a440' : '#5a4528'; ctx.lineWidth = sel ? 2.5 : 1.5; ctx.strokeRect(r[0], r[1], r[2], r[3]);
+      text(skillKey(i), r[0] + 32, r[1] + 82, { size: 12, color: '#ffe9a8', align: 'center', bold: true });
+      text(id ? SKILLS[id].name : '–', r[0] + 32, r[1] + 98, { size: 11, color: '#a89878', align: 'center' });
+      if (!locked) this.buttons.push({ r, fn: () => { this.skillSel = i; } });
+      if (hov && id) tips.push(id);
+    }
+    ctx.fillStyle = 'rgba(160,120,60,0.35)'; ctx.fillRect(x + 20, y + 172, w - 40, 1);
+    if (locked) text('In Gestalt sind die Fertigkeiten fest. Nimm Menschengestalt an, um zu tauschen.', x + w / 2, y + 196, { size: 13, color: '#d08a50', align: 'center' });
+    else text(`Platz ${skillKey(this.skillSel)} gewählt – klicke eine Fertigkeit an, um sie dort abzulegen`, x + w / 2, y + 196, { size: 13, color: '#a89878', align: 'center' });
+    const known = p.known.filter(id => SKILLS[id]);
+    known.forEach((id, k) => {
+      const r = [x + 30 + (k % 8) * 61, y + 214 + Math.floor(k / 8) * 64, 52, 52], hov = this.inRect(r), on = p.bar.includes(id);
+      ctx.fillStyle = on ? '#1e1a12' : '#120e0a'; ctx.fillRect(...r);
+      drawSkillIcon(id, r[0] + 26, r[1] + 26);
+      ctx.strokeStyle = hov ? '#ffe9a8' : on ? '#8a6a30' : '#3a2e1e'; ctx.lineWidth = hov ? 2 : 1; ctx.strokeRect(r[0], r[1], r[2], r[3]);
+      if (on) { ctx.fillStyle = '#c9a440'; circle(r[0] + r[2] - 6, r[1] + 6, 3); }
+      if (!locked) this.buttons.push({ r, fn: () => this.assignSkill(id) });
+      if (hov) tips.push(id);
+    });
+    const left = runePool(p.cls).filter(id => !p.known.includes(id)).length;
+    text(left ? `${left} weitere Fertigkeiten warten als Runen in der Tiefe` : 'Du kennst alle Fertigkeiten deiner Klasse', x + w / 2, y + h - 20, { size: 12, color: '#2ed8c3', align: 'center' });
+    if (tips.length) this.tooltip(skillLines(tips[0]), Input.mx + 18, Input.my + 10);
+  },
+  assignSkill(id) {
+    const p = player, i = this.skillSel, j = p.bar.indexOf(id);
+    if (j === i) return;
+    if (j >= 0) p.bar[j] = p.bar[i];
+    p.bar[i] = id; Sfx.play('pickup'); game.save();
+  },
+
+  // ----- Bestätigungsfenster -----
+  drawConfirm() {
+    const c = this.confirm, w = 440, h = 190, x = VW / 2 - w / 2, y = VH / 2 - h / 2;
+    this.buttons.length = 0;
+    ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(0, 0, VW, VH);
+    ornateFrame(x, y, w, h, '#120e0b');
+    text(c.title, VW / 2, y + 40, { size: 20, color: '#ffb080', align: 'center', bold: true });
+    wrapText(c.text, w - 60, 14).forEach((l, i) => text(l, VW / 2, y + 72 + i * 19, { size: 14, color: '#ccc', align: 'center' }));
+    this.button(c.yesLabel || 'Ja', VW / 2 - 180, y + h - 62, 160, 42, () => { this.confirm = null; c.yes(); });
+    this.button('Abbrechen', VW / 2 + 20, y + h - 62, 160, 42, () => { this.confirm = null; });
+  },
+
+  // ----- Titel, Spielstände, Klassenwahl -----
   drawTitle() {
     ctx.fillStyle = '#050407'; ctx.fillRect(0, 0, VW, VH);
     const g = ctx.createRadialGradient(VW / 2, VH * 0.62, 10, VW / 2, VH * 0.62, VH * 0.7);
     g.addColorStop(0, 'rgba(140,50,15,0.45)'); g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g; ctx.fillRect(0, 0, VW, VH);
     for (const e of game.embers) { ctx.fillStyle = `rgba(255,${(120 + e.h * 100) | 0},40,${e.a})`; ctx.fillRect(e.x, e.y, 2, 2); }
-    text('ASCHENREICH', VW / 2, VH * 0.27, { size: Math.min(86, VW / 9), color: '#e8c070', align: 'center', bold: true });
-    text('Ein isometrisches Action-Rollenspiel', VW / 2, VH * 0.27 + 40, { size: 18, color: '#a89878', align: 'center', italic: true });
-    const bw = 300, bx = VW / 2 - bw / 2;
-    let by = VH * 0.44;
-    const save = game.savedInfo();
-    if (save) { this.button('Weiterspielen', bx, by, bw, 56, () => game.continueGame(), `Stufe ${save.level} · Tiefe ${save.depth}`); by += 70; }
-    this.button('Neuer Charakter', bx, by, bw, 48, () => {
-      if (save && !game.confirmNew) { game.confirmNew = true; UI.msg('Nochmal klicken: alter Spielstand wird überschrieben!', '#f99'); return; }
-      game.newGame();
-    }); by += 62;
-    this.button('Optionen', bx, by, bw, 48, () => { this.optionsOpen = true; }); by += 62;
-    this.button('Steuerung', bx, by, bw, 48, () => { this.helpOpen = true; });
+    if (game.menu === 'main') {
+      text('ASCHENREICH', VW / 2, VH * 0.27, { size: Math.min(86, VW / 9), color: '#e8c070', align: 'center', bold: true });
+      text('Ein isometrisches Action-Rollenspiel', VW / 2, VH * 0.27 + 40, { size: 18, color: '#a89878', align: 'center', italic: true });
+      const bw = 300, bx = VW / 2 - bw / 2; let by = VH * 0.46;
+      this.button('Spielen', bx, by, bw, 54, () => { game.menu = 'slots'; }); by += 68;
+      this.button('Optionen', bx, by, bw, 48, () => { this.optionsOpen = true; }); by += 62;
+      this.button('Steuerung', bx, by, bw, 48, () => { this.helpOpen = true; });
+    } else {
+      text('ASCHENREICH', VW / 2, 58, { size: 40, color: '#e8c070', align: 'center', bold: true });
+      if (game.menu === 'slots') this.drawSlots(); else this.drawClassPick();
+    }
     text(`Version ${GAME_VERSION}`, VW - 12, VH - 12, { size: 11, color: '#4a4030', align: 'right' });
     if (this.optionsOpen) { this.buttons.length = 0; this.drawOptions(); }
-    if (this.helpOpen) this.drawHelp();
+    if (this.helpOpen) { this.buttons.length = 0; this.drawHelp(); }
+    if (this.confirm) this.drawConfirm();
+  },
+
+  drawSlots() {
+    text('Wähle einen Spielstand', VW / 2, 96, { size: 18, color: '#a89878', align: 'center', italic: true });
+    const cw = Math.min(300, (VW - 120) / 3), ch = Math.min(400, VH - 230), gap = 24, x0 = VW / 2 - (cw * 3 + gap * 2) / 2, y = 122;
+    for (let n = 1; n <= SLOT_COUNT; n++) {
+      const x = x0 + (n - 1) * (cw + gap), d = game.savedInfo(n), cx = x + cw / 2;
+      ornateFrame(x, y, cw, ch, d ? 'rgba(20,15,11,0.95)' : 'rgba(12,10,8,0.9)');
+      text(`SPIELSTAND ${n}`, cx, y + 28, { size: 12, color: '#8a7a5a', align: 'center', bold: true });
+      if (d) {
+        const C = CLASSES[d.cls];
+        const g2 = ctx.createRadialGradient(cx, y + ch * 0.5, 4, cx, y + ch * 0.5, cw * 0.5);
+        g2.addColorStop(0, C.col + '33'); g2.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = g2; ctx.fillRect(x + 4, y + 40, cw - 8, ch - 150);
+        drawPreview(d.cls, null, cx, y + ch - 150, Math.min(3.4, (ch - 150) / 60));
+        text(C.name, cx, y + ch - 110, { size: 22, color: C.col, align: 'center', bold: true });
+        text(`Stufe ${d.level}  ·  Tiefe ${d.depth}`, cx, y + ch - 88, { size: 14, color: '#cfc0a0', align: 'center' });
+        this.button('Spielen', x + 20, y + ch - 68, cw - 40, 40, () => game.continueGame(n));
+        const del = [x + cw - 30, y + 12, 20, 20], hov = this.inRect(del);
+        text('✕', del[0] + 10, del[1] + 15, { size: 15, color: hov ? '#ff7060' : '#6a5040', align: 'center', bold: true });
+        this.buttons.push({ r: del, fn: () => { this.confirm = { title: 'Spielstand löschen?', text: `${C.name}, Stufe ${d.level}, wird endgültig gelöscht. Das kann man nicht rückgängig machen.`, yesLabel: 'Löschen', yes: () => game.deleteSlot(n) }; } });
+      } else {
+        text('+', cx, y + ch / 2 - 10, { size: 64, color: '#3a3020', align: 'center', bold: true });
+        text('Leerer Spielstand', cx, y + ch / 2 + 30, { size: 15, color: '#6a5a40', align: 'center' });
+        this.button('Neuer Charakter', x + 20, y + ch - 68, cw - 40, 40, () => { game.pickSlot = n; game.menu = 'classes'; });
+      }
+    }
+    this.button('Zurück', VW / 2 - 100, y + ch + 22, 200, 44, () => { game.menu = 'main'; });
+  },
+
+  drawClassPick() {
+    text('Wähle deine Klasse', VW / 2, 96, { size: 18, color: '#a89878', align: 'center', italic: true });
+    const gap = 16, cw = Math.min(280, (VW - 60 - gap * 3) / 4), ch = Math.min(480, VH - 210), x0 = VW / 2 - (cw * 4 + gap * 3) / 2, y = 116;
+    CLASS_ORDER.forEach((id, i) => {
+      const C = CLASSES[id], x = x0 + i * (cw + gap), cx = x + cw / 2, sel = game.pickCls === id, r = [x, y, cw, ch], hov = this.inRect(r);
+      ornateFrame(x, y, cw, ch, sel ? 'rgba(34,24,14,0.97)' : 'rgba(14,11,9,0.94)');
+      if (sel || hov) { ctx.strokeStyle = sel ? C.col : 'rgba(255,230,170,0.4)'; ctx.lineWidth = sel ? 3 : 1.5; ctx.strokeRect(x - 3, y - 3, cw + 6, ch + 6); }
+      text(C.name, cx, y + 36, { size: 22, color: C.col, align: 'center', bold: true });
+      text(C.role, cx, y + 56, { size: 12, color: '#8a7a5a', align: 'center' });
+      const g2 = ctx.createRadialGradient(cx, y + 150, 4, cx, y + 150, cw * 0.55);
+      g2.addColorStop(0, C.col + (sel ? '44' : '22')); g2.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = g2; ctx.fillRect(x + 4, y + 64, cw - 8, 180);
+      let form = null;
+      if (id === 'druide') form = [null, 'bear', 'tiger'][Math.floor(game.time / 2.5) % 3];
+      const sc = Math.min(2.9, cw / 90) * (form === 'bear' ? 0.7 : form === 'tiger' ? 0.8 : 1);
+      drawPreview(id, form, cx - (form ? 6 : 0), y + 226, sc, false);
+      if (form) text(FORMS[form].name, cx, y + 244, { size: 11, color: FORMS[form].col, align: 'center', italic: true });
+      wrapText(C.lore, cw - 30, 13).forEach((l, k) => text(l, cx, y + 266 + k * 17, { size: 13, color: '#b8a888', align: 'center', italic: true }));
+      const sy = y + ch - 118;
+      ctx.fillStyle = 'rgba(160,120,60,0.3)'; ctx.fillRect(x + 16, sy - 12, cw - 32, 1);
+      C.bar.filter(Boolean).forEach((sid, k) => {
+        drawSkillIcon(sid, x + 30, sy + 8 + k * 22, 0.42);
+        text(SKILLS[sid].name, x + 46, sy + 13 + k * 22, { size: 13, color: '#d8c8a8' });
+      });
+      this.buttons.push({ r, fn: () => { game.pickCls = id; } });
+    });
+    this.button('Zurück', VW / 2 - 330, y + ch + 22, 200, 46, () => { game.menu = 'slots'; });
+    this.button(`${CLASSES[game.pickCls].name} – Abenteuer beginnen`, VW / 2 - 110, y + ch + 22, 440, 46, () => game.newGame(game.pickCls, game.pickSlot));
   },
 
   drawPause() {
@@ -583,7 +728,7 @@ const UI = {
     const bw = 280, bx = VW / 2 - bw / 2;
     this.button('Fortsetzen', bx, VH * 0.4, bw, 48, () => { game.paused = false; });
     this.button('Optionen', bx, VH * 0.4 + 62, bw, 48, () => { this.optionsOpen = true; });
-    this.button('Speichern & Hauptmenü', bx, VH * 0.4 + 124, bw, 48, () => { game.save(); game.paused = false; game.state = 'title'; });
+    this.button('Speichern & Hauptmenü', bx, VH * 0.4 + 124, bw, 48, () => game.toTitle());
   },
 
   drawDeath() {
@@ -595,29 +740,3 @@ const UI = {
   },
 };
 
-// ----- Fertigkeits-Symbole -----
-function drawSkillIcon(id, x, y) {
-  ctx.save(); ctx.translate(x, y); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  if (id === 'hieb') {
-    ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(-4, 6, 16, -1.6, -0.1); ctx.stroke();
-    ctx.strokeStyle = '#dfe4ea'; ctx.lineWidth = 3.5; ctx.beginPath(); ctx.moveTo(-10, 12); ctx.lineTo(10, -10); ctx.stroke();
-    ctx.strokeStyle = '#c09040'; ctx.beginPath(); ctx.moveTo(-13, 6); ctx.lineTo(-5, 14); ctx.stroke();
-  } else if (id === 'feuerball') {
-    const g = ctx.createRadialGradient(2, 2, 1, 2, 2, 15); g.addColorStop(0, '#fff0b0'); g.addColorStop(0.5, '#ff8a20'); g.addColorStop(1, 'rgba(200,40,0,0)');
-    ctx.fillStyle = g; circle(2, 2, 15);
-    ctx.fillStyle = 'rgba(255,120,30,0.6)'; ctx.beginPath(); ctx.moveTo(-4, -4); ctx.lineTo(-16, -14); ctx.lineTo(-8, 2); ctx.fill();
-  } else if (id === 'sprung') {
-    ctx.strokeStyle = '#e8d8b0'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-14, 10); ctx.quadraticCurveTo(-2, -22, 12, 6); ctx.stroke();
-    ctx.fillStyle = '#e8d8b0'; ctx.beginPath(); ctx.moveTo(12, 12); ctx.lineTo(6, 2); ctx.lineTo(16, 2); ctx.fill();
-    ctx.strokeStyle = '#a08a60'; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(10, 14, 10, 3, 0, 0, Math.PI * 2); ctx.stroke();
-  } else if (id === 'frost') {
-    ctx.strokeStyle = '#d8f2ff'; ctx.lineWidth = 2.5;
-    for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * 15, Math.sin(a) * 15); ctx.moveTo(Math.cos(a) * 9 + Math.cos(a + 0.8) * 4, Math.sin(a) * 9 + Math.sin(a + 0.8) * 4); ctx.lineTo(Math.cos(a) * 9, Math.sin(a) * 9); ctx.lineTo(Math.cos(a) * 9 + Math.cos(a - 0.8) * 4, Math.sin(a) * 9 + Math.sin(a - 0.8) * 4); ctx.stroke(); }
-  } else if (id === 'blitz') {
-    ctx.strokeStyle = 'rgba(140,170,255,0.55)'; ctx.lineWidth = 6;
-    const pts = [[-12, -15], [-2, -3], [-8, 0], [4, 14], [1, 2], [8, -1], [-2, -15]];
-    ctx.beginPath(); pts.forEach(([a, b], i) => i ? ctx.lineTo(a, b) : ctx.moveTo(a, b)); ctx.stroke();
-    ctx.strokeStyle = '#eef6ff'; ctx.lineWidth = 2; ctx.stroke();
-  }
-  ctx.restore();
-}
