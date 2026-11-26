@@ -1,0 +1,22 @@
+# Aschenreich – Hinweise für Claude
+
+Isometrisches Action-RPG (eigene Welt, eigene Namen): Dungeon-Tiefen, Beute mit Seltenheiten, Passivbaum.
+Der Nutzer vibecodet, spricht Deutsch, ist kein Profi. Kurz und verständlich erklären, Antworten auf Deutsch.
+
+## Technik
+- Reines JavaScript + Canvas, kein Build. `index.html` lädt `js/*.js` als klassische Scripts (Reihenfolge beachten).
+- Start: `index.html` im Browser öffnen. Spielstand im localStorage (`aschenreich-save-v1`).
+- Isometrie: Welt in Kacheln (x/y), `isoX/isoY` in `core.js`. Zeichnen sortiert nach `x + y`.
+
+| Datei | Inhalt |
+|---|---|
+| `js/core.js` | Canvas, Isometrie, Kamera, Eingabe, Text, Töne (`Sfx`) |
+| `js/level.js` | Kartenerzeugung, Boden, Wände, Fackeln, Licht/Finsternis |
+| `js/items.js` | Grundtypen, Affixe, Einzigartige, Tooltip-Texte, Symbole |
+| `js/passives.js` | Passivbaum (Knoten und Werte) |
+| `js/entities.js` | Fertigkeiten (`SKILLS`), Gegner (`ENEMY_TYPES`, `MON_MODS`), Heldenwerte (`recalc`), Kampf, Zeichnen |
+| `js/ui.js` | HUD, Inventar, Charakterwerte, Minikarte, Hilfe, Menüs |
+| `js/main.js` | Spielschleife, Tiefen, Gegnergruppen (`spawnPack`), Erfahrung (`xpNeed`), Speichern |
+
+## Testen
+Electron aus `..\Soulgrind\node_modules\electron\dist\electron.exe <testskript.js>`, `index.html` laden, per `executeJavaScript` Szenarien bauen (`game.newGame()`, `game.god = true`), `capturePage()` für Screenshots. Prozess-Timeout setzen.
