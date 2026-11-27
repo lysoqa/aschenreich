@@ -7,8 +7,8 @@ const ENEMY_TYPES = {
   ghul:     { name: 'Ghul',           life: 22,  dmg: [2, 4],   speed: 2.5, r: 0.3,  range: 0.75, atkTime: 1.1, xp: 9,   h: 30, scale: 1 },
   schuetze: { name: 'Knochenschütze', life: 18,  dmg: [3, 5],   speed: 2.2, r: 0.28, range: 6.5,  atkTime: 1.6, xp: 11,  h: 32, scale: 1, ranged: true },
   brut:     { name: 'Höhlenbrut',     life: 10,  dmg: [1, 3],   speed: 4.0, r: 0.22, range: 0.55, atkTime: 0.75, xp: 5,  h: 14, scale: 1 },
-  koloss:   { name: 'Steinkoloss',    life: 90,  dmg: [8, 14],  speed: 1.6, r: 0.5,  range: 1.2,  atkTime: 1.7, xp: 32,  h: 54, scale: 1, slam: true },
-  boss:     { name: 'Boss',           life: 650, dmg: [12, 20], speed: 1.9, r: 0.85, range: 1.6,  atkTime: 1.5, xp: 400, h: 92, scale: 1.75, slam: true, boss: true },
+  koloss:   { name: 'Steinkoloss',    life: 90,  dmg: [8, 14],  speed: 1.6, r: 0.5,  range: 1.2,  atkTime: 1.7, xp: 32,  h: 40, scale: 1, slam: true },
+  boss:     { name: 'Boss',           life: 650, dmg: [12, 20], speed: 1.9, r: 0.85, range: 1.6,  atkTime: 1.5, xp: 400, h: 84, scale: 1, slam: true, boss: true },
 };
 const BOSS_NAMES = ['Morvath, der Hohle König', 'Ysgara, Mutter der Brut', 'Kael-Thurim, das Aschenherz', 'Vezra, die Frostwitwe'];
 const MON_MODS = [
@@ -55,7 +55,7 @@ const FX = {
     for (const p of this.parts) {
       ctx.globalAlpha = Math.min(1, p.life / p.max * 1.5);
       ctx.fillStyle = p.col;
-      ctx.fillRect(isoX(p.x, p.y) - p.size / 2, isoY(p.x, p.y) - p.z - p.size / 2, p.size, p.size);
+      ctx.fillRect(Math.round(isoX(p.x, p.y) / 2) * 2, Math.round((isoY(p.x, p.y) - p.z) / 2) * 2, p.size > 2.4 ? 4 : 2, p.size > 2.4 ? 4 : 2);
     }
     ctx.globalAlpha = 1;
   },
@@ -779,33 +779,36 @@ function heroPose() {
 
 function drawHero() {
   const p = player, sx = isoX(p.x, p.y), sy = isoY(p.x, p.y);
-  const big = p.form === 'bear' ? 1.9 : p.form === 'tiger' ? 1.6 : 1;
-  shadow(sx, sy, 13 * big - p.z * 0.08, 6.5 * big - p.z * 0.04);
+  const big = p.form === 'bear' ? 1.8 : p.form === 'tiger' ? 1.6 : 1;
+  shadow(sx, sy, 12 * big - p.z * 0.08, 6 * big - p.z * 0.04);
   if (p.buffs.phoenix || p.buffs.steinhaut || p.buffs.bruellen) {
-    const c = p.buffs.phoenix ? '255,130,40' : p.buffs.steinhaut ? '200,190,170' : '230,200,140';
-    ctx.strokeStyle = `rgba(${c},${0.5 + Math.sin(game.time * 6) * 0.2})`; ctx.lineWidth = 2;
+    const c = p.buffs.phoenix ? '255,138,42' : p.buffs.steinhaut ? '200,190,170' : '230,200,140';
+    ctx.strokeStyle = `rgba(${c},${0.6 + Math.sin(game.time * 6) * 0.25})`; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.ellipse(sx, sy, 22 * big, 11 * big, 0, 0, Math.PI * 2); ctx.stroke();
   }
   if (p.invulnT > 0) ctx.globalAlpha = 0.5;
   const S = heroPose();
-  const fs = p.form === 'bear' ? 1.4 : p.form === 'tiger' ? 1.2 : 1;
-  ctx.save(); ctx.translate(sx, sy - p.z); ctx.scale(faceFlip(p.face) * 1.12 * fs, 1.12 * fs);
-  if (p.dead) { ctx.rotate(-1.4); ctx.translate(-14, 4); }
+  S.flash = p.hitFlash > 0.12;
+  ctx.save();
+  ctx.translate(Math.round(sx * WS) / WS, Math.round((sy - p.z) * WS) / WS);
+  ctx.scale(faceFlip(p.face) / WS, 1 / WS);
+  if (p.dead) { ctx.rotate(-1.4); ctx.translate(-8, 2); }
   drawFigure(p.cls, p.form, S);
   const a = p.action;
   if (a && a.s.type === 'spell' && !p.form) {
-    const k = a.t / a.dur, col = hexRgb(a.s.col).join(',');
-    glowDot(10, S.by - 24, 10 + k * 8, col, 0.85);
+    const H = HERO_SPR[p.cls], k = a.t / a.dur;
+    glowDot(H.hand[0] - H.ax + 1, H.hand[1] - 20 - 2, 5 + k * 4, hexRgb(a.s.col).join(','), 0.9);
   }
   ctx.restore();
   ctx.globalAlpha = 1;
 }
 
-// Figur für Menüs (Klassenwahl, Spielstände)
+// Figur für Menüs (Klassenwahl, Spielstände). sc = ungefähre Größe, wird auf ganze Pixel gerundet
 function drawPreview(cls, form, x, y, sc, mv = false) {
-  ctx.save(); ctx.translate(x, y); ctx.scale(sc, sc);
-  shadow(0, 0, form ? 20 : 13, form ? 8 : 5.5, 0.5);
-  drawFigure(cls, form, { sw: mv ? Math.sin(game.time * 8) * 4 : 0, by: Math.sin(game.time * 2) * 0.5, wAng: -0.9, back: false, t: game.time, mv, act: null, f: 0 });
+  const k = Math.max(2, Math.round(sc * 1.6));
+  ctx.save(); ctx.translate(Math.round(x), Math.round(y)); ctx.scale(k, k);
+  ctx.fillStyle = 'rgba(20,8,31,0.6)'; ctx.fillRect(form ? -12 : -7, -1, form ? 24 : 14, 2);
+  drawFigure(cls, form, { wAng: -0.9, back: false, t: game.time, mv, act: null, f: 0 });
   ctx.restore();
 }
 
@@ -814,106 +817,33 @@ function drawStatus(e) {
   const x = isoX(e.x, e.y), y = isoY(e.x, e.y) - e.T.h * e.scale - 6;
   for (let k = 0; k < 3; k++) {
     const a = game.time * 5 + k * 2.1;
-    ctx.fillStyle = '#ffe070'; ctx.beginPath(); ctx.arc(x + Math.cos(a) * 8, y + Math.sin(a) * 3, 1.8, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = C_GOLD; ctx.fillRect(Math.round((x + Math.cos(a) * 8) / 2) * 2, Math.round((y + Math.sin(a) * 3) / 2) * 2, 2, 2);
   }
 }
 
 function drawEnemy(e) {
-  const sx = isoX(e.x, e.y), sy = isoY(e.x, e.y), s = e.scale;
+  const sx = isoX(e.x, e.y), sy = isoY(e.x, e.y), spr = ENEMY_SPR[e.type];
   const fade = e.alive ? 1 : Math.max(0, 1 - e.deathT / 1.4);
   ctx.globalAlpha = fade;
   shadow(sx, sy, e.r * 42, e.r * 21);
   if (e.alive && e.rarity > 0) {
-    ctx.strokeStyle = e.rarity === 1 ? 'rgba(120,140,255,0.85)' : e.rarity === 2 ? 'rgba(255,225,90,0.9)' : 'rgba(230,120,50,0.95)';
+    ctx.strokeStyle = e.rarity === 1 ? '#8888ff' : e.rarity === 2 ? C_GOLD : '#ff8a2a';
     ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(sx, sy, e.r * 48, e.r * 24, 0, 0, Math.PI * 2); ctx.stroke();
   }
-  ctx.save(); ctx.translate(sx, sy);
+  const f = e.atk ? e.atk.t / e.atk.dur : 0, k = e.T.boss ? 2 : 1;
+  let off = 0, lift = 0;
+  if (e.atk && e.type !== 'schuetze') off = Math.sin(Math.min(1, f * 1.4) * Math.PI) * 3;
+  if (e.atk && e.atk.kind === 'slam') { off = 0; lift = f < e.atk.hit / e.atk.dur ? 2 : 0; }
+  const bob = e.moving && Math.floor(e.walk) % 2 ? 1 : 0;
+  const img = e.flash > 0 ? spr.white : e.slowT > 0 ? spr.ice : spr.base;
+  ctx.save();
+  ctx.translate(Math.round(sx * WS) / WS, Math.round(sy * WS) / WS);
+  ctx.scale(faceFlip(e.face) * k / WS, k / WS);
   if (!e.alive) ctx.scale(1, Math.max(0.3, 1 - e.deathT * 2.5));
-  ctx.scale(faceFlip(e.face) * s, s);
-  const C = c => e.flash > 0 ? '#ffffff' : e.slowT > 0 ? mixCol(c, '#a8dcff', 0.45) : c;
-  const f = e.atk ? e.atk.t / e.atk.dur : 0;
-  if (e.type === 'ghul') drawGhul(e, C, f);
-  else if (e.type === 'schuetze') drawSkel(e, C, f);
-  else if (e.type === 'brut') drawBrut(e, C, f);
-  else drawKoloss(e, C, f);
+  ctx.drawImage(img, Math.round(-spr.w / 2 + off), -spr.h - bob - lift);
   ctx.restore();
   ctx.globalAlpha = 1;
 }
-
-function drawGhul(e, C, f) {
-  const sw = e.moving ? Math.sin(e.walk) * 3.5 : 0;
-  const reach = e.atk ? Math.sin(Math.min(1, f * 1.6) * Math.PI) * 8 : 0;
-  ctx.fillStyle = C('#3b4536'); ctx.fillRect(-5 + sw * 0.5, -12, 4, 12); ctx.fillRect(1 - sw * 0.5, -12, 4, 12);
-  ctx.lineCap = 'round';
-  ctx.strokeStyle = C('#4f5c46'); ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.moveTo(-1, -20); ctx.lineTo(6 + reach * 0.6, -9 + sw * 0.3); ctx.stroke();
-  ctx.fillStyle = C('#68765c'); ctx.beginPath(); ctx.ellipse(0, -19, 7, 9, 0.45, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = C('#53604a'); circle(-4, -24, 3);
-  ctx.fillStyle = C('#7b8a69'); circle(6, -25, 4.5);
-  ctx.fillStyle = C('#2a1f1a'); ctx.fillRect(7, -23, 4, 2);
-  ctx.fillStyle = '#ff4030'; ctx.fillRect(8, -27, 2, 2);
-  ctx.strokeStyle = C('#5d6b52'); ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.moveTo(3, -20); ctx.lineTo(10 + reach, -11); ctx.stroke();
-  ctx.strokeStyle = C('#e6e0cc'); ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.moveTo(10 + reach, -11); ctx.lineTo(13 + reach, -13); ctx.moveTo(10 + reach, -11); ctx.lineTo(13 + reach, -9); ctx.stroke();
-}
-
-function drawSkel(e, C, f) {
-  const sw = e.moving ? Math.sin(e.walk) * 3 : 0;
-  ctx.lineCap = 'round'; ctx.strokeStyle = C('#cfc8b2'); ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(-2, -13); ctx.lineTo(-3 + sw, 0); ctx.moveTo(2, -13); ctx.lineTo(3 - sw, 0); ctx.moveTo(0, -14); ctx.lineTo(0, -24); ctx.stroke();
-  ctx.fillStyle = C('#cfc8b2'); ctx.fillRect(-4, -15, 8, 2);
-  ctx.lineWidth = 1.2;
-  for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.ellipse(0, -22 + k * 2.5, 4.5, 1.2, 0, 0, Math.PI * 2); ctx.stroke(); }
-  ctx.fillStyle = C('#e4dfcc'); circle(1, -28, 4.5);
-  ctx.fillStyle = '#111'; ctx.fillRect(2, -29.5, 2, 2);
-  ctx.fillStyle = '#5ff0ff'; ctx.fillRect(2.5, -29, 1, 1);
-  const draw = e.atk ? Math.min(1, f / 0.55) : 0;
-  ctx.strokeStyle = C('#cfc8b2'); ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(0, -23); ctx.lineTo(7, -20); ctx.stroke();
-  ctx.strokeStyle = C('#6b4a2a'); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(4, -20, 9, -1.15, 1.15); ctx.stroke();
-  const ex = 4 + Math.cos(1.15) * 9, ey1 = -20 - Math.sin(1.15) * 9, ey2 = -20 + Math.sin(1.15) * 9;
-  ctx.strokeStyle = 'rgba(230,230,210,0.8)'; ctx.lineWidth = 0.8;
-  ctx.beginPath(); ctx.moveTo(ex, ey1); ctx.lineTo(ex - draw * 7, -20); ctx.lineTo(ex, ey2); ctx.stroke();
-}
-
-function drawBrut(e, C, f) {
-  const lunge = e.atk ? Math.sin(Math.min(1, f) * Math.PI) * 6 : 0;
-  ctx.translate(lunge, 0);
-  ctx.strokeStyle = C('#2a1830'); ctx.lineWidth = 1.6; ctx.lineCap = 'round';
-  for (let k = 0; k < 4; k++) {
-    const ph = e.walk * 1.5 + k * 1.6, lx = -6 + k * 4, w = e.moving ? Math.sin(ph) * 2 : 0;
-    ctx.beginPath(); ctx.moveTo(lx * 0.5, -6); ctx.lineTo(lx + w, -9); ctx.lineTo(lx * 1.3 + w, 0); ctx.stroke();
-  }
-  ctx.fillStyle = C('#3a2045'); ctx.beginPath(); ctx.ellipse(-6, -8, 5.5, 4.5, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = C('#4a2a55'); ctx.beginPath(); ctx.ellipse(1, -7, 6.5, 4.5, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = C('#5e3a6a'); circle(-7, -10, 1.5);
-  ctx.fillStyle = '#ff5a3a'; ctx.fillRect(5, -9, 1.6, 1.6); ctx.fillRect(6.5, -7, 1.4, 1.4); ctx.fillRect(4.5, -6.5, 1.2, 1.2);
-}
-
-function drawKoloss(e, C, f) {
-  const boss = e.T.boss;
-  const P = boss ? { stone: '#4b3f5e', dark: '#2e2540', glow: '#d070ff' } : { stone: '#6d6a64', dark: '#46433f', glow: '#ff8a30' };
-  const sw = e.moving ? Math.sin(e.walk) * 2.5 : 0;
-  let arm = 0.25;
-  if (e.atk && e.atk.kind === 'slam') { const h = e.atk.hit / e.atk.dur; arm = f < h ? -2.4 * (f / h) : Math.min(0.3, -2.4 + (f - h) / 0.08 * 2.7); }
-  else if (e.atk) arm = -1.5 + Math.sin(f * Math.PI) * -0.8;
-  ctx.fillStyle = C(P.dark); ctx.fillRect(-9 + sw * 0.4, -14, 7, 14); ctx.fillRect(2 - sw * 0.4, -14, 7, 14);
-  ctx.fillStyle = C(P.stone); ctx.beginPath(); ctx.roundRect(-13, -42, 26, 30, 5); ctx.fill();
-  ctx.strokeStyle = P.glow; ctx.globalAlpha *= 0.8; ctx.lineWidth = 1.5;
-  ctx.beginPath(); ctx.moveTo(-6, -36); ctx.lineTo(-1, -29); ctx.lineTo(-4, -22); ctx.moveTo(4, -38); ctx.lineTo(6, -30); ctx.stroke();
-  ctx.globalAlpha /= 0.8;
-  ctx.fillStyle = C(P.stone); ctx.fillRect(1, -50, 11, 9);
-  ctx.fillStyle = P.glow; ctx.fillRect(8, -47, 2.5, 2.5);
-  if (boss) {
-    ctx.fillStyle = '#c9a440';
-    ctx.beginPath(); ctx.moveTo(0, -50); ctx.lineTo(1, -57); ctx.lineTo(4, -52); ctx.lineTo(6.5, -58); ctx.lineTo(9, -52); ctx.lineTo(12, -57); ctx.lineTo(13, -50); ctx.closePath(); ctx.fill();
-  }
-  ctx.save(); ctx.translate(7, -37); ctx.rotate(arm);
-  ctx.fillStyle = C(P.dark); ctx.fillRect(-4, 0, 8, 20);
-  ctx.fillStyle = C(P.stone); ctx.fillRect(-6, 18, 12, 10);
-  ctx.restore();
-}
-
 
 function drawProj(p) {
   const gx = isoX(p.x, p.y), gy = isoY(p.x, p.y), sy = gy - p.zh;

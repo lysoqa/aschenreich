@@ -2,10 +2,10 @@
 // ===== Karte: Erzeugung (Räume + Gänge), Boden, Wände, Fackeln, Licht =====
 
 const THEMES = [
-  { name: 'Gruft',       floor: [62, 57, 52], wallTop: '#6c645b', wallL: '#2b2724', wallR: '#3d3732', line: 'rgba(0,0,0,0.28)' },
-  { name: 'Klüfte',      floor: [66, 52, 40], wallTop: '#7a6249', wallL: '#33271c', wallR: '#473626', line: 'rgba(0,0,0,0.3)' },
-  { name: 'Frosthallen', floor: [50, 60, 70], wallTop: '#8193a0', wallL: '#27313b', wallR: '#38454f', line: 'rgba(0,0,0,0.25)' },
-  { name: 'Glutgrube',   floor: [64, 40, 35], wallTop: '#744238', wallL: '#2e1612', wallR: '#45221b', line: 'rgba(0,0,0,0.3)' },
+  { name: 'Gruft',       mortar: '#1a0a2a', stone: '#2e1247', light: '#3c1a5c', dark: '#24103a', accent: '#2a3a24', wallTop: '#4a1f78', wallTopD: '#3e1a66', wallEdge: '#5a2a8a', wallL: '#3a1860', wallR: '#2a1048' },
+  { name: 'Klüfte',      mortar: '#1a0c12', stone: '#3e1e2e', light: '#4e2838', dark: '#301624', accent: '#4a2a1a', wallTop: '#5a2a40', wallTopD: '#4c2236', wallEdge: '#6a3450', wallL: '#46203a', wallR: '#34162a' },
+  { name: 'Frosthallen', mortar: '#0c0c26', stone: '#1e2252', light: '#2a3068', dark: '#181a42', accent: '#3a5a8a', wallTop: '#2e3a7a', wallTopD: '#26306a', wallEdge: '#3e4c94', wallL: '#262c66', wallR: '#1a1e4c' },
+  { name: 'Glutgrube',   mortar: '#1a0410', stone: '#3a0e26', light: '#4a1430', dark: '#2c0a1c', accent: '#8a2a10', wallTop: '#5a1430', wallTopD: '#4a1028', wallEdge: '#6e1c3a', wallL: '#46102a', wallR: '#320a1e' },
 ];
 const AREA_ADJ = ['Verfluchte', 'Vergessene', 'Stille', 'Hungrige', 'Verlorene', 'Ewige', 'Bleiche', 'Flüsternde'];
 const WALL_H = 46;
@@ -90,6 +90,7 @@ const Level = {
       for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) if (this.isFloor(i + di, j + dj)) e = 1;
       this.edge[k] = e;
     }
+    this.makeTextures();
     this.torches = []; this.torchAt = new Map();
     for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
       if (this.tiles[this.idx(i, j)] === 1) continue;
@@ -127,41 +128,74 @@ const Level = {
     }
   },
 
+  // ----- Pixel-Kacheln (einmal pro Ebene erzeugt) -----
+  makeTextures() {
+    const t = this.theme, key = t.name;
+    if (TEX_CACHE[key]) { this.tex = TEX_CACHE[key]; return; }
+    const tex = { floor: [], wall: [] };
+    // Boden: Raute 32×16, 2×2 Steine mit Fugen
+    for (let v = 0; v < 4; v++) {
+      const c = makeCanvas(32, 16), g = c.getContext('2d');
+      for (let y = 0; y < 16; y++) for (let x = 0; x < 32; x++) {
+        const dx = Math.abs(x + 0.5 - 16) / 16, dy = Math.abs(y + 0.5 - 8) / 8;
+        if (dx + dy > 1) continue;
+        const fx = (x + 0.5 - 16) / 32 + (y + 0.5) / 16, fy = (y + 0.5) / 16 - (x + 0.5 - 16) / 32;
+        const sx = (fx * 2) % 1, sy = (fy * 2) % 1;
+        let col = t.stone;
+        if (sx < 0.09 || sy < 0.09 || dx + dy > 0.93) col = t.mortar;
+        else if (sx < 0.22 || sy < 0.22) col = t.light;
+        else if (sx > 0.85 || sy > 0.85) col = t.dark;
+        else if (Math.random() < 0.06) col = t.dark;
+        else if (Math.random() < 0.03) col = t.light;
+        if (v === 3 && col === t.stone && Math.random() < 0.2) col = t.accent;
+        g.fillStyle = col; g.fillRect(x, y, 1, 1);
+      }
+      if (v === 2) { g.fillStyle = t.mortar; let x = 10, y = 6; for (let k = 0; k < 9; k++) { g.fillRect(x, y, 1, 1); x += 1; y += Math.random() < 0.5 ? 1 : 0; } }
+      tex.floor.push(c);
+    }
+    // Wand: Block 32 breit, Deckfläche + zwei Seiten (23 Pixel hoch)
+    for (let v = 0; v < 3; v++) {
+      const H = 23, c = makeCanvas(32, 16 + H), g = c.getContext('2d');
+      for (let y = 0; y < 16 + H; y++) for (let x = 0; x < 32; x++) {
+        const dx = Math.abs(x + 0.5 - 16) / 16, dy = Math.abs(y + 0.5 - 8) / 8;
+        let col = null;
+        if (dx + dy <= 1) { col = dx + dy > 0.9 ? t.wallEdge : (Math.random() < 0.08 ? t.wallTopD : t.wallTop); }
+        else {
+          const left = x < 16, ty = left ? 8 + x / 2 : 16 - (x - 16) / 2, by = ty + H;
+          if (y >= ty && y < by) {
+            const fy = y - ty, row = Math.floor(fy / 6), off = (row % 2) * 4 + v * 2;
+            const joint = fy % 6 === 0 || ((left ? x : 32 - x) + off) % 8 === 0;
+            col = joint ? t.mortar : left ? t.wallL : t.wallR;
+            if (!joint && Math.random() < 0.07) col = t.mortar;
+            if (fy >= H - 1) col = C_DARK;
+          }
+        }
+        if (col) { g.fillStyle = col; g.fillRect(x, y, 1, 1); }
+      }
+      g.fillStyle = 'rgba(255,255,255,0.18)';
+      for (let x = 0; x < 32; x++) { const y = x < 16 ? 8 + x / 2 : 16 - (x - 16) / 2; g.fillRect(x, Math.floor(y), 1, 1); }
+      tex.wall.push(c);
+    }
+    TEX_CACHE[key] = tex; this.tex = tex;
+  },
+
   // ----- Zeichnen -----
   drawFloor() {
-    const t = this.theme, [x0, y0, x1, y1] = viewIso();
-    ctx.lineWidth = 1;
+    const [x0, y0, x1, y1] = viewIso();
     for (let j = 0; j < this.h; j++) for (let i = 0; i < this.w; i++) {
       const k = j * this.w + i;
       if (this.tiles[k] !== 1 || !this.seen[k]) continue;
       const cx = isoX(i + 0.5, j + 0.5), cy = isoY(i + 0.5, j + 0.5);
       if (cx < x0 - 40 || cx > x1 + 40 || cy < y0 - 30 || cy > y1 + 30) continue;
-      const s = this.shade[k], f = 0.82 + s * 0.32;
-      ctx.fillStyle = `rgb(${(t.floor[0] * f) | 0},${(t.floor[1] * f) | 0},${(t.floor[2] * f) | 0})`;
-      ctx.beginPath(); ctx.moveTo(cx, cy - 16); ctx.lineTo(cx + 32, cy); ctx.lineTo(cx, cy + 16); ctx.lineTo(cx - 32, cy); ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(0,0,0,0.2)'; ctx.stroke();
+      const s = this.shade[k];
+      blit(this.tex.floor[s < 0.06 ? 2 : s < 0.14 ? 3 : s < 0.55 ? 0 : 1], cx - 32, cy - 16);
       if (this.deco[k]) this.drawDeco(this.deco[k], cx, cy, s);
     }
   },
 
   drawDeco(type, cx, cy, s) {
-    const ox = (s - 0.5) * 20, oy = (s - 0.5) * 8;
-    ctx.save(); ctx.translate(cx + ox, cy + oy);
-    if (type === 1) { // Knochen
-      ctx.strokeStyle = '#b9b09a'; ctx.lineWidth = 2; ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.moveTo(-6, -2); ctx.lineTo(6, 2); ctx.moveTo(-4, 3); ctx.lineTo(3, -3); ctx.stroke();
-    } else if (type === 2) { // Geröll
-      ctx.fillStyle = 'rgba(20,18,16,0.55)';
-      for (const [x, y, r] of [[-5, 0, 3], [2, -2, 2.5], [5, 2, 2]]) { ctx.beginPath(); ctx.ellipse(x, y, r * 1.4, r * 0.8, 0, 0, Math.PI * 2); ctx.fill(); }
-    } else if (type === 3) { // Riss
-      ctx.strokeStyle = 'rgba(0,0,0,0.45)'; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(-12, -2); ctx.lineTo(-4, 1); ctx.lineTo(2, -1); ctx.lineTo(10, 3); ctx.stroke();
-    } else { // Fleck
-      ctx.fillStyle = 'rgba(70,10,10,0.35)';
-      ctx.beginPath(); ctx.ellipse(0, 0, 10, 4, 0, 0, Math.PI * 2); ctx.fill();
-    }
-    ctx.restore();
+    const spr = DECO_SPR[(type - 1) % DECO_SPR.length];
+    blit(spr, cx - spr.width + (s - 0.5) * 16, cy - spr.height / 2 * 2 + (s - 0.5) * 6);
   },
 
   collectWalls(list, px, py) {
@@ -174,86 +208,90 @@ const Level = {
       if (cx < x0 - 40 || cx > x1 + 40 || cy < y0 - 20 || cy > y1 + WALL_H + 30) continue;
       const d = i + j + 1;
       let a = 1;
-      // Wände vor dem Helden werden durchsichtig
-      if (d > pd + 0.4 && Math.abs(cx - pix) < 64 && cy - piy < 80 && cy > piy - 8) a = 0.28;
+      if (d > pd + 0.4 && Math.abs(cx - pix) < 64 && cy - piy < 80 && cy > piy - 8) a = 0.3;
       list.push({ d, f: () => this.drawWall(i, j, a) });
     }
   },
 
   drawWall(i, j, alpha) {
-    const t = this.theme, H = WALL_H;
-    const Tx = isoX(i, j), Ty = isoY(i, j), Rx = isoX(i + 1, j), Ry = isoY(i + 1, j);
-    const Bx = isoX(i + 1, j + 1), By = isoY(i + 1, j + 1), Lx = isoX(i, j + 1), Ly = isoY(i, j + 1);
-    const poly = (pts, col) => { ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(pts[0], pts[1]); for (let n = 2; n < pts.length; n += 2) ctx.lineTo(pts[n], pts[n + 1]); ctx.closePath(); ctx.fill(); };
     ctx.globalAlpha = alpha;
-    const showL = !this.isWallDrawn(i, j + 1), showR = !this.isWallDrawn(i + 1, j);
-    if (showL) poly([Lx, Ly, Bx, By, Bx, By - H, Lx, Ly - H], t.wallL);
-    if (showR) poly([Bx, By, Rx, Ry, Rx, Ry - H, Bx, By - H], t.wallR);
-    // Steinfugen
-    ctx.strokeStyle = t.line; ctx.lineWidth = 1; ctx.beginPath();
-    for (const h of [H * 0.33, H * 0.66]) {
-      if (showL) { ctx.moveTo(Lx, Ly - h); ctx.lineTo(Bx, By - h); }
-      if (showR) { ctx.moveTo(Bx, By - h); ctx.lineTo(Rx, Ry - h); }
-    }
-    if (showL) { const mx = (Lx + Bx) / 2, my = (Ly + By) / 2; ctx.moveTo(mx, my - H * 0.33); ctx.lineTo(mx, my - H * 0.66); }
-    if (showR) { const mx = (Bx * 0.3 + Rx * 0.7), my = (By * 0.3 + Ry * 0.7); ctx.moveTo(mx, my); ctx.lineTo(mx, my - H * 0.33); ctx.moveTo(mx - 6, my + 3 - H * 0.66); ctx.lineTo(mx - 6, my + 3 - H); }
-    ctx.stroke();
-    const s = this.shade[this.idx(i, j)];
-    poly([Tx, Ty - H, Rx, Ry - H, Bx, By - H, Lx, Ly - H], t.wallTop);
-    ctx.fillStyle = `rgba(0,0,0,${s * 0.18})`; ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.08)'; ctx.beginPath(); ctx.moveTo(Lx, Ly - H); ctx.lineTo(Bx, By - H); ctx.lineTo(Rx, Ry - H); ctx.stroke();
+    blit(this.tex.wall[(i * 7 + j * 3) % 3], isoX(i, j) - 32, isoY(i, j) - WALL_H);
     ctx.globalAlpha = 1;
     const torch = this.torchAt.get(this.idx(i, j));
     if (torch) this.drawTorch(torch, alpha);
   },
-  isWallDrawn(i, j) { return i >= 0 && j >= 0 && i < this.w && j < this.h && this.tiles[this.idx(i, j)] !== 1 && this.edge[this.idx(i, j)] === 1; },
 
   drawTorch(t, alpha) {
-    const sx = isoX(t.x, t.y), sy = isoY(t.x, t.y) - 26;
     ctx.globalAlpha = alpha;
-    ctx.fillStyle = '#3a2a1a'; ctx.fillRect(sx - 1.5, sy, 3, 9);
-    const fl = Math.sin(game.time * 13 + t.phase) * 1.5 + Math.sin(game.time * 7.3 + t.phase) * 1;
-    ctx.fillStyle = '#ff7a1a'; ctx.beginPath(); ctx.ellipse(sx, sy - 3, 3.5, 6 + fl * 0.5, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#ffe08a'; ctx.beginPath(); ctx.ellipse(sx, sy - 1.5, 1.8, 3.2, 0, 0, Math.PI * 2); ctx.fill();
+    const x = isoX(t.x, t.y), y = isoY(t.x, t.y) - 26, f = Math.floor(game.time * 8 + t.phase) % 2;
+    blit(TORCH_SPR[f], x - 4, y - 10);
     ctx.globalAlpha = 1;
   },
 };
 
-// ----- Finsternis und Licht -----
+// Sprites für Deko und Fackeln
+const TEX_CACHE = {};
+function makeCanvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+function spriteFromRows(rows, pal) {
+  const w = Math.max(...rows.map(r => r.length)), h = rows.length, c = makeCanvas(w, h), g = c.getContext('2d');
+  for (let j = 0; j < h; j++) for (let i = 0; i < rows[j].length; i++) {
+    const ch = rows[j][i]; if (ch === '.' || ch === ' ') continue;
+    g.fillStyle = pal[ch] || '#f0f'; g.fillRect(i, j, 1, 1);
+  }
+  return c;
+}
+const DECO_PAL = { w: '#c9bfa8', W: '#8a8070', k: '#14081f', g: '#62d62a', G: '#2a8f3a', r: '#5c0d1c', s: '#3a2a50', S: '#4e3a6a' };
+const DECO_SPR = [
+  spriteFromRows(['w....', '.w.w.', '..W..', '.w.w.', 'w....'], DECO_PAL),
+  spriteFromRows(['.ss..', 'sSSs.', '.ss.s', '...sS'], DECO_PAL),
+  spriteFromRows(['.g.g', '.g.g', 'GgGg'], DECO_PAL),
+  spriteFromRows(['.rr..', 'rrrr.', '.rrrr', '..rr.'], DECO_PAL),
+];
+const TORCH_PAL = { k: '#14081f', b: '#5a3a24', o: '#ff8a2a', y: '#ffd84a', w: '#fff4c0' };
+const TORCH_SPR = [
+  spriteFromRows(['..o..', '.oyo.', '.ywo.', '..y..', '.kbk.', '..b..', '..b..', '..b..'], TORCH_PAL),
+  spriteFromRows(['...o.', '..oo.', '.oyo.', '.oyw.', '.kbk.', '..b..', '..b..', '..b..'], TORCH_PAL),
+];
+
+// ----- Finsternis und Licht (in Welt-Pixeln) -----
 const Light = {
   c: document.createElement('canvas'), g: null, lights: [], glows: [],
-  resize() { this.c.width = canvas.width; this.c.height = canvas.height; this.g = this.c.getContext('2d'); },
+  resize() { this.c.width = LW; this.c.height = LH; this.g = this.c.getContext('2d', { willReadFrequently: true }); },
   add(x, y, r, a = 1) { this.lights.push([x, y, r, a]); },
   glow(x, y, z, r, col) { this.glows.push([x, y, z, r, col]); },
   render(ambient) {
     const g = this.g;
+    if (this.c.width !== LW || this.c.height !== LH) this.resize();
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.globalCompositeOperation = 'source-over';
-    g.clearRect(0, 0, this.c.width, this.c.height);
-    g.fillStyle = `rgba(3,2,7,${ambient})`;
-    g.fillRect(0, 0, this.c.width, this.c.height);
+    g.clearRect(0, 0, LW, LH);
+    g.fillStyle = `rgba(10,3,20,${ambient})`;
+    g.fillRect(0, 0, LW, LH);
     g.globalCompositeOperation = 'destination-out';
     for (const [x, y, r, a] of this.lights) {
-      const p = worldToScreen(x, y), rr = r * ZOOM * DPR, px = p.x * DPR, py = p.y * DPR;
-      if (px < -rr || py < -rr || px > this.c.width + rr || py > this.c.height + rr) continue;
-      g.save(); g.translate(px, py); g.scale(1, 0.62);
+      const p = worldToLow(x, y), rr = r * WS;
+      if (p.x < -rr || p.y < -rr || p.x > LW + rr || p.y > LH + rr) continue;
+      g.save(); g.translate(p.x, p.y); g.scale(1, 0.62);
       const gr = g.createRadialGradient(0, 0, 0, 0, 0, rr);
-      gr.addColorStop(0, `rgba(0,0,0,${a})`); gr.addColorStop(0.55, `rgba(0,0,0,${a * 0.55})`); gr.addColorStop(1, 'rgba(0,0,0,0)');
+      gr.addColorStop(0, `rgba(0,0,0,${a})`); gr.addColorStop(0.6, `rgba(0,0,0,${a * 0.6})`); gr.addColorStop(1, 'rgba(0,0,0,0)');
       g.fillStyle = gr; g.fillRect(-rr, -rr, rr * 2, rr * 2);
       g.restore();
     }
     this.lights.length = 0;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.drawImage(this.c, 0, 0);
-    // farbiges Leuchten obendrauf
-    ctx.globalCompositeOperation = 'lighter';
+    // Stufen statt weicher Verläufe (Pixel-Look)
+    const d = g.getImageData(0, 0, LW, LH), px = d.data;
+    for (let i = 3; i < px.length; i += 4) px[i] = Math.round(px[i] / 32) * 32;
+    g.putImageData(d, 0, 0);
+    lowCtx.setTransform(1, 0, 0, 1, 0, 0);
+    lowCtx.drawImage(this.c, 0, 0);
+    lowCtx.globalCompositeOperation = 'lighter';
     for (const [x, y, z, r, col] of this.glows) {
-      const p = worldToScreen(x, y, z), rr = r * ZOOM * DPR, px = p.x * DPR, py = p.y * DPR;
-      const gr = ctx.createRadialGradient(px, py, 0, px, py, rr);
+      const p = worldToLow(x, y, z), rr = r * WS;
+      const gr = lowCtx.createRadialGradient(p.x, p.y, 0, p.x, p.y, rr);
       gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = gr; ctx.fillRect(px - rr, py - rr, rr * 2, rr * 2);
+      lowCtx.fillStyle = gr; lowCtx.fillRect(p.x - rr, p.y - rr, rr * 2, rr * 2);
     }
-    ctx.globalCompositeOperation = 'source-over';
+    lowCtx.globalCompositeOperation = 'source-over';
     this.glows.length = 0;
   },
 };

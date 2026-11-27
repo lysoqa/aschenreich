@@ -199,7 +199,8 @@ function gemColor(base) {
   if (base.startsWith('Jade')) return '#3ac080';
   return '#a0a4aa';
 }
-function drawItemIcon(it, cx, cy, size) {
+function drawItemIcon(it, cx, cy, size) { pixelated('it|' + it.base + '|' + it.rarity + '|' + (it.skill || '') + '|' + Math.round(size), size * 1.3, size * 1.3, cx, cy, (x, y) => drawItemIconRaw(it, x, y, size)); }
+function drawItemIconRaw(it, cx, cy, size) {
   const s = size / 40, b = BASE_BY_NAME[it.base] || {};
   ctx.save(); ctx.translate(cx, cy); ctx.scale(s, s);
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
@@ -208,7 +209,7 @@ function drawItemIcon(it, cx, cy, size) {
     case 'skill':
       ctx.fillStyle = '#16302c'; ctx.beginPath(); for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2 + 0.52; ctx.lineTo(Math.cos(a) * 17, Math.sin(a) * 17); } ctx.closePath(); ctx.fill();
       ctx.strokeStyle = '#2ed8c3'; ctx.lineWidth = 2; ctx.stroke();
-      ctx.restore(); drawSkillIcon(it.skill, cx, cy, s * 0.75); return;
+      ctx.restore(); drawSkillIconRaw(it.skill, cx, cy, s * 0.75); return;
     case 'weapon':
       ctx.rotate(-Math.PI / 4);
       if (b.kind === 'bow') {

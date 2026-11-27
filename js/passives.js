@@ -106,15 +106,19 @@ const Passives = {
 
   draw() {
     const { cx, cy, sc } = this.layout();
-    ctx.fillStyle = 'rgba(6,5,8,0.93)'; ctx.fillRect(0, 0, VW, VH);
+    ctx.fillStyle = 'rgba(20,8,31,0.96)'; ctx.fillRect(0, 0, VW, VH);
+    // Baum halb so groß zeichnen und pixelig vergrößern
+    const main = ctx, half = this.half || (this.half = makeCanvas(1, 1));
+    if (half.width !== Math.ceil(VW / 2) || half.height !== Math.ceil(VH / 2)) { half.width = Math.ceil(VW / 2); half.height = Math.ceil(VH / 2); }
+    ctx = half.getContext('2d'); ctx.setTransform(0.5, 0, 0, 0.5, 0, 0); ctx.clearRect(0, 0, VW, VH);
     // Hintergrund-Ringe
-    ctx.strokeStyle = 'rgba(200,170,110,0.07)'; ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(168,106,224,0.12)'; ctx.lineWidth = 1;
     for (let r = 1; r <= 8; r++) { ctx.beginPath(); ctx.arc(cx, cy, r * TREE_STEP * sc, 0, Math.PI * 2); ctx.stroke(); }
     // Verbindungen
     for (const n of this.nodes) for (const l of n.links) {
       if (l < n.id) continue;
       const m = this.nodes[l], a = this.alloc.has(n.id), b = this.alloc.has(m.id);
-      ctx.strokeStyle = a && b ? '#d8b860' : (a || b) ? 'rgba(200,180,120,0.45)' : 'rgba(120,110,100,0.35)';
+      ctx.strokeStyle = a && b ? C_LIME : (a || b) ? 'rgba(184,255,60,0.4)' : 'rgba(123,63,184,0.5)';
       ctx.lineWidth = a && b ? 4 : 2.5;
       ctx.beginPath(); ctx.moveTo(cx + n.x * sc, cy + n.y * sc); ctx.lineTo(cx + m.x * sc, cy + m.y * sc); ctx.stroke();
     }
@@ -123,26 +127,27 @@ const Passives = {
       const x = cx + n.x * sc, y = cy + n.y * sc, r = this.nodeRadius(n) * Math.max(sc, 0.8);
       const on = this.alloc.has(n.id), can = this.canAlloc(n);
       if (on) { const g = ctx.createRadialGradient(x, y, 0, x, y, r * 2.2); g.addColorStop(0, n.col + '88'); g.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = g; ctx.fillRect(x - r * 2.2, y - r * 2.2, r * 4.4, r * 4.4); }
-      ctx.fillStyle = on ? n.col : '#1b1814';
+      ctx.fillStyle = on ? n.col : '#170926';
       ctx.beginPath();
       if (n.type === 'keystone') { ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y); ctx.closePath(); }
       else ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
       ctx.lineWidth = n.type === 'small' ? 2 : 3;
-      ctx.strokeStyle = on ? '#f0d890' : can ? (Math.sin(game.time * 5) > 0 ? '#fff4c0' : '#a89060') : '#5a5248';
+      ctx.strokeStyle = on ? C_LIME : can ? (Math.sin(game.time * 5) > 0 ? C_LIME : '#8a6ab0') : C_BORDER2;
       ctx.stroke();
       if (!on) { ctx.fillStyle = n.col + '55'; ctx.beginPath(); ctx.arc(x, y, r * 0.45, 0, Math.PI * 2); ctx.fill(); }
     }
+    ctx = main; ctx.drawImage(half, 0, 0, half.width * 2, half.height * 2);
     const pts = this.points();
-    text('Passiver Fertigkeitenbaum', VW / 2, 34, { size: 24, color: '#e8d6a8', align: 'center', bold: true });
-    text(pts > 0 ? `${pts} Punkt${pts === 1 ? '' : 'e'} zu vergeben` : 'Keine Punkte übrig – steige Stufen auf', VW / 2, 58, { size: 15, color: pts > 0 ? '#ffe070' : '#999', align: 'center' });
-    text('Linksklick: vergeben   ·   Rechtsklick: zurücknehmen   ·   P / Esc: schließen', VW / 2, VH - 16, { size: 13, color: '#8a8070', align: 'center' });
+    text('Passiver Fertigkeitenbaum', VW / 2, 34, { size: 24, color: C_TEXT, align: 'center', bold: true });
+    text(pts > 0 ? `${pts} Punkt${pts === 1 ? '' : 'e'} zu vergeben` : 'Keine Punkte übrig – steige Stufen auf', VW / 2, 58, { size: 15, color: pts > 0 ? C_LIME : '#999', align: 'center' });
+    text('Linksklick: vergeben   ·   Rechtsklick: zurücknehmen   ·   P / Esc: schließen', VW / 2, VH - 16, { size: 13, color: '#8a6ab0', align: 'center' });
     // Legende
     text('Stärke', cx, cy - 8.7 * TREE_STEP * sc, { size: 13, color: '#d0493a', align: 'center' });
     if (this.hover) {
       const n = this.hover;
-      const L = [{ t: n.name, c: n.type === 'keystone' ? '#ffcc66' : n.type === 'notable' ? '#ffe9a8' : '#ddd', size: 16, bold: true }];
-      if (n.type !== 'small') L.push({ t: n.type === 'keystone' ? 'Schlüsselstein' : n.type === 'notable' ? 'Besonderer Knoten' : 'Startpunkt', c: '#8a8070' });
+      const L = [{ t: n.name, c: n.type === 'keystone' ? '#ffcc66' : n.type === 'notable' ? C_LIME : '#ddd', size: 16, bold: true }];
+      if (n.type !== 'small') L.push({ t: n.type === 'keystone' ? 'Schlüsselstein' : n.type === 'notable' ? 'Besonderer Knoten' : 'Startpunkt', c: '#8a6ab0' });
       if (n.stats.length) L.push({ sep: true });
       for (const [s, v] of n.stats) L.push({ t: statText(s, v), c: '#8888ff' });
       if (this.canAlloc(n)) L.push({ t: 'Linksklick zum Vergeben', c: '#7c7' });

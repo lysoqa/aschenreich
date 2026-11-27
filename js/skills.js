@@ -276,7 +276,8 @@ function runePool(cls) {
 }
 
 // ---------- Symbole ----------
-function drawSkillIcon(id, x, y, size = 1) {
+function drawSkillIcon(id, x, y, size = 1) { pixelated('sk|' + id + '|' + size.toFixed(2), 44 * size, 44 * size, x, y, (a, c) => drawSkillIconRaw(id, a, c, size)); }
+function drawSkillIconRaw(id, x, y, size = 1) {
   const s = SKILLS[id]; if (!s) return;
   const c = s.col;
   ctx.save(); ctx.translate(x, y); ctx.scale(size, size); ctx.lineCap = 'round'; ctx.lineJoin = 'round';

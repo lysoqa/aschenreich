@@ -4,6 +4,7 @@ Isometrisches Action-RPG (eigene Welt, eigene Namen): Dungeon-Tiefen, Beute mit 
 Der Nutzer vibecodet, spricht Deutsch, ist kein Profi. Kurz und verständlich erklären, Antworten auf Deutsch.
 
 ## Technik
+- Stil (seit 0.4.0) wie das eigene Spiel Alien Survivors: Pixel-Art, dunkles Lila, Limettengrün, Pixelschrift. Farben `C_*` in `core.js`. Welt in niedriger Auflösung (`low`-Canvas, ca. 360 px hoch, `PX`), Oberfläche darüber (`UIS`).
 - Reines JavaScript + Canvas, kein Build. `index.html` lädt `js/*.js` als klassische Scripts (Reihenfolge beachten).
 - Start: `index.html` im Browser öffnen. 3 Spielstände im localStorage (`aschenreich-slot-1` bis `-3`).
 - Isometrie: Welt in Kacheln (x/y), `isoX/isoY` in `core.js`. Zeichnen sortiert nach `x + y`.
@@ -15,6 +16,7 @@ Der Nutzer vibecodet, spricht Deutsch, ist kein Profi. Kurz und verständlich er
 | `js/level.js` | Kartenerzeugung, Boden, Wände, Fackeln, Licht/Finsternis |
 | `js/items.js` | Grundtypen, Affixe, Einzigartige, Tooltip-Texte, Symbole |
 | `js/passives.js` | Passivbaum (Knoten und Werte) |
+| `js/sprites.js` | Pixel-Sprites (Helden, Gestalten, Gegner, Waffen) und `drawFigure` |
 | `js/classes.js` | 4 Klassen (`CLASSES`: Werte, Startausrüstung, Leiste), Druiden-Gestalten (`FORMS`), Aussehen aller Figuren |
 | `js/skills.js` | Alle Fertigkeiten (`SKILLS`, Werte und Wirkung), Runen-Pool, Fertigkeits-Symbole |
 | `js/entities.js` | Gegner (`ENEMY_TYPES`, `MON_MODS`, `RUNE_CHANCE`), Heldenwerte (`recalc`), Steuerung, Kampf, Geschosse, Bodenzonen, Zeichnen |

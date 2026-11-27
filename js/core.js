@@ -1,12 +1,21 @@
 'use strict';
-// ===== Grundlagen: Canvas, Isometrie, Eingabe, Hilfsfunktionen, Töne =====
+// ===== Grundlagen: Pixel-Darstellung, Isometrie, Pixelschrift, Eingabe, Töne =====
+// Die Welt wird in niedriger Auflösung (ca. 360 Pixel hoch) gezeichnet und pixelig hochskaliert.
+// Die Oberfläche liegt darüber, mit eigener Pixelschrift.
 
-const TW = 64, TH = 32;              // Größe einer Bodenkachel (Raute) in Pixeln
-const ISO_R = TW / 2 * Math.SQRT2;   // 1 Kachel Radius in Pixeln (für Kreise am Boden)
+const TW = 64, TH = 32;              // Größe einer Bodenkachel (Raute) in Iso-Einheiten (= 32×16 Pixel)
+const ISO_R = TW / 2 * Math.SQRT2;   // 1 Kachel Radius in Iso-Einheiten (für Kreise am Boden)
+const WS = 0.5;                      // Welt-Pixel pro Iso-Einheit
 const canvas = document.getElementById('game');
-const ctx = canvas.getContext('2d');
-let VW = 0, VH = 0, ZOOM = 1, DPR = 1;
-const FONT = '"Palatino Linotype", "Book Antiqua", Georgia, serif';
+const mainCtx = canvas.getContext('2d');
+const low = document.createElement('canvas');
+let lowCtx = low.getContext('2d');
+let ctx = mainCtx;                   // aktuelles Zeichenziel (Welt: lowCtx, Oberfläche: mainCtx)
+let VW = 0, VH = 0, ZOOM = 1, DPR = 1, PX = 2, UIS = 1, LW = 0, LH = 0;
+
+// Farben im Stil: dunkles Lila, Limettengrün als Akzent
+const C_DARK = '#14081f', C_PANEL = '#1c0b2e', C_PANEL2 = '#2e1247', C_BORDER = '#7b3fb8', C_BORDER2 = '#4a1f78',
+  C_LIGHT = '#a86ae0', C_LIME = '#b8ff3c', C_LIME2 = '#62d62a', C_TEXT = '#efe4d2', C_GOLD = '#ffd84a';
 
 function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
 function rand(a, b) { return a + Math.random() * (b - a); }
@@ -33,9 +42,15 @@ function mixCol(a, b, t) {
 
 function resize() {
   DPR = window.devicePixelRatio || 1;
-  VW = window.innerWidth; VH = window.innerHeight;
-  canvas.width = Math.round(VW * DPR); canvas.height = Math.round(VH * DPR);
-  ZOOM = clamp(VH / 760, 0.75, 1.7);
+  const cw = window.innerWidth, ch = window.innerHeight;
+  canvas.width = Math.round(cw * DPR); canvas.height = Math.round(ch * DPR);
+  PX = Math.max(1, Math.round(ch / 360));            // Größe eines Welt-Pixels in Bildschirmpunkten
+  UIS = Math.max(1, Math.floor(ch / 720 + 0.15));    // Skalierung der Oberfläche
+  LW = Math.ceil(cw / PX); LH = Math.ceil(ch / PX);
+  low.width = LW; low.height = LH; lowCtx = low.getContext('2d');
+  lowCtx.imageSmoothingEnabled = false; mainCtx.imageSmoothingEnabled = false;
+  VW = cw / UIS; VH = ch / UIS;
+  ZOOM = WS * PX / UIS;                               // Oberflächen-Punkte pro Iso-Einheit
   if (typeof Light !== 'undefined') Light.resize();
 }
 window.addEventListener('resize', resize);
@@ -56,39 +71,112 @@ function camUpdate(dt, x, y) {
   cam.ox = (Math.random() - 0.5) * cam.shake;
   cam.oy = (Math.random() - 0.5) * cam.shake;
 }
-function setWorldTransform() {
-  ctx.setTransform(DPR * ZOOM, 0, 0, DPR * ZOOM,
-    DPR * (VW / 2 - (cam.ix + cam.ox) * ZOOM), DPR * (VH / 2 - (cam.iy + cam.oy) * ZOOM));
-}
-function setUITransform() { ctx.setTransform(DPR, 0, 0, DPR, 0, 0); }
-function screenToWorld(mx, my) { return fromIso((mx - VW / 2) / ZOOM + cam.ix + cam.ox, (my - VH / 2) / ZOOM + cam.iy + cam.oy); }
-function worldToScreen(x, y, z = 0) {
-  return { x: (isoX(x, y) - cam.ix - cam.ox) * ZOOM + VW / 2, y: (isoY(x, y) - z - cam.iy - cam.oy) * ZOOM + VH / 2 };
-}
-function viewIso() { // sichtbarer Bereich in Iso-Pixeln
-  const hw = VW / 2 / ZOOM, hh = VH / 2 / ZOOM;
-  return [cam.ix - hw, cam.iy - hh, cam.ix + hw, cam.iy + hh];
+// Kamera in ganzen Welt-Pixeln (kein Flimmern)
+function camLX() { return Math.round((cam.ix + cam.ox) * WS) - (LW >> 1); }
+function camLY() { return Math.round((cam.iy + cam.oy) * WS) - (LH >> 1); }
+function setWorldTransform() { ctx = lowCtx; ctx.setTransform(WS, 0, 0, WS, -camLX(), -camLY()); }
+function setUITransform() { ctx = mainCtx; ctx.setTransform(DPR * UIS, 0, 0, DPR * UIS, 0, 0); ctx.imageSmoothingEnabled = false; }
+function presentLow() { mainCtx.setTransform(1, 0, 0, 1, 0, 0); mainCtx.imageSmoothingEnabled = false; mainCtx.drawImage(low, 0, 0, LW * PX * DPR, LH * PX * DPR); }
+function worldToLow(x, y, z = 0) { return { x: isoX(x, y) * WS - camLX(), y: (isoY(x, y) - z) * WS - camLY() }; }
+function worldToScreen(x, y, z = 0) { const p = worldToLow(x, y, z); return { x: p.x * PX / UIS, y: p.y * PX / UIS }; }
+function screenToWorld(mx, my) { return fromIso((mx * UIS / PX + camLX()) / WS, (my * UIS / PX + camLY()) / WS); }
+function viewIso() { const x0 = camLX() / WS, y0 = camLY() / WS; return [x0, y0, x0 + LW / WS, y0 + LH / WS]; }
+// Bild pixelgenau in die Welt setzen (ix/iy in Iso-Einheiten, Bild in Welt-Pixeln)
+function blit(img, ix, iy, flip = false) {
+  const x = Math.round(ix * WS) / WS, y = Math.round(iy * WS) / WS;
+  if (!flip) ctx.drawImage(img, x, y, img.width / WS, img.height / WS);
+  else { ctx.save(); ctx.translate(x + img.width / WS, y); ctx.scale(-1, 1); ctx.drawImage(img, 0, 0, img.width / WS, img.height / WS); ctx.restore(); }
 }
 
-// ----- Text -----
-function setFont(size, bold, italic) { ctx.font = `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}${size}px ${FONT}`; }
-function text(str, x, y, o = {}) {
-  setFont(o.size || 14, o.bold, o.italic);
-  ctx.textAlign = o.align || 'left';
-  ctx.textBaseline = o.base || 'alphabetic';
-  if (o.shadow !== false) { ctx.fillStyle = 'rgba(0,0,0,0.9)'; ctx.fillText(str, x + 1, y + 1); }
-  ctx.fillStyle = o.color || '#ddd';
-  ctx.fillText(str, x, y);
+// ----- Pixelschrift (5×7, nur Großbuchstaben) -----
+const GLYPH_SRC = {
+  A: '.###.|#...#|#...#|#####|#...#|#...#|#...#', B: '####.|#...#|#...#|####.|#...#|#...#|####.', C: '.###.|#...#|#....|#....|#....|#...#|.###.',
+  D: '###..|#..#.|#...#|#...#|#...#|#..#.|###..', E: '#####|#....|#....|####.|#....|#....|#####', F: '#####|#....|#....|####.|#....|#....|#....',
+  G: '.###.|#...#|#....|#.###|#...#|#...#|.####', H: '#...#|#...#|#...#|#####|#...#|#...#|#...#', I: '###|.#.|.#.|.#.|.#.|.#.|###',
+  J: '..###|...#.|...#.|...#.|...#.|#..#.|.##..', K: '#...#|#..#.|#.#..|##...|#.#..|#..#.|#...#', L: '#....|#....|#....|#....|#....|#....|#####',
+  M: '#...#|##.##|#.#.#|#.#.#|#...#|#...#|#...#', N: '#...#|#...#|##..#|#.#.#|#..##|#...#|#...#', O: '.###.|#...#|#...#|#...#|#...#|#...#|.###.',
+  P: '####.|#...#|#...#|####.|#....|#....|#....', Q: '.###.|#...#|#...#|#...#|#.#.#|#..#.|.##.#', R: '####.|#...#|#...#|####.|#.#..|#..#.|#...#',
+  S: '.####|#....|#....|.###.|....#|....#|####.', T: '#####|..#..|..#..|..#..|..#..|..#..|..#..', U: '#...#|#...#|#...#|#...#|#...#|#...#|.###.',
+  V: '#...#|#...#|#...#|#...#|#...#|.#.#.|..#..', W: '#...#|#...#|#...#|#.#.#|#.#.#|#.#.#|.#.#.', X: '#...#|#...#|.#.#.|..#..|.#.#.|#...#|#...#',
+  Y: '#...#|#...#|.#.#.|..#..|..#..|..#..|..#..', Z: '#####|....#|...#.|..#..|.#...|#....|#####',
+  'Ä': '#...#|.###.|#...#|#####|#...#|#...#|#...#', 'Ö': '#...#|.###.|#...#|#...#|#...#|#...#|.###.', 'Ü': '#...#|.....|#...#|#...#|#...#|#...#|.###.',
+  0: '.###.|#...#|#..##|#.#.#|##..#|#...#|.###.', 1: '.#.|##.|.#.|.#.|.#.|.#.|###', 2: '.###.|#...#|....#|...#.|..#..|.#...|#####',
+  3: '####.|....#|....#|.###.|....#|....#|####.', 4: '...#.|..##.|.#.#.|#..#.|#####|...#.|...#.', 5: '#####|#....|####.|....#|....#|#...#|.###.',
+  6: '.###.|#....|#....|####.|#...#|#...#|.###.', 7: '#####|....#|...#.|..#..|.#...|.#...|.#...', 8: '.###.|#...#|#...#|.###.|#...#|#...#|.###.',
+  9: '.###.|#...#|#...#|.####|....#|....#|.###.',
+  ' ': '...|...|...|...|...|...|...', '.': '.|.|.|.|.|.|#', ',': '..|..|..|..|..|.#|#.', ':': '.|.|#|.|.|#|.', ';': '..|..|.#|..|..|.#|#.',
+  '!': '#|#|#|#|#|.|#', '?': '.###.|#...#|....#|...#.|..#..|.....|..#..', '-': '...|...|...|###|...|...|...', '–': '....|....|....|####|....|....|....',
+  '+': '.....|..#..|..#..|#####|..#..|..#..|.....', '%': '##..#|##.#.|...#.|..#..|.#...|.#.##|#..##', '/': '....#|...#.|...#.|..#..|.#...|.#...|#....',
+  '(': '.#|#.|#.|#.|#.|#.|.#', ')': '#.|.#|.#|.#|.#|.#|#.', "'": '#|#|.|.|.|.|.', '"': '#.#|#.#|...|...|...|...|...', '·': '.|.|.|#|.|.|.',
+  '×': '.....|.....|#...#|.#.#.|..#..|.#.#.|#...#', '=': '....|....|####|....|####|....|....', '→': '.....|..#..|...#.|#####|...#.|..#..|.....',
+  '_': '.....|.....|.....|.....|.....|.....|#####', '[': '##|#.|#.|#.|#.|#.|##', ']': '##|.#|.#|.#|.#|.#|##', '&': '.#...|#.#..|#.#..|.#...|#.#.#|#..#.|.##.#',
+  '♪': '..##|..#.|..#.|..#.|###.|###.|....', '<': '...#|..#.|.#..|#...|.#..|..#.|...#', '>': '#...|.#..|..#.|...#|..#.|.#..|#...',
+};
+const GLYPHS = {};
+for (const ch in GLYPH_SRC) { const rows = GLYPH_SRC[ch].split('|'); GLYPHS[ch] = { rows, w: rows[0].length }; }
+GLYPHS['✕'] = GLYPHS['×']; GLYPHS['⚔'] = GLYPHS['×']; GLYPHS['…'] = GLYPHS['.'];
+function glyphOf(ch) { return GLYPHS[ch] || GLYPHS['?']; }
+function fontK(size) { return size >= 44 ? Math.round(size / 11) : size >= 24 ? 3 : size >= 15 ? 2 : 1; }
+function textW(str, size = 14) {
+  const k = fontK(size); let w = 0;
+  for (const ch of String(str).toUpperCase()) w += (glyphOf(ch).w + 1) * k;
+  return Math.max(0, w - k);
 }
-function textW(str, size = 14, bold = false, italic = false) { setFont(size, bold, italic); return ctx.measureText(str).width; }
+const TEXT_CACHE = new Map();
+function textImg(str, k, color, shadow) {
+  const key = str + '|' + k + '|' + color + '|' + shadow;
+  let c = TEXT_CACHE.get(key);
+  if (c) return c;
+  if (TEXT_CACHE.size > 900) TEXT_CACHE.clear();
+  let w = 0; for (const ch of str) w += (glyphOf(ch).w + 1) * k;
+  c = document.createElement('canvas'); c.width = Math.max(1, w + k); c.height = 8 * k;
+  const g = c.getContext('2d');
+  for (const pass of shadow ? [0, 1] : [1]) {
+    g.fillStyle = pass ? color : C_DARK;
+    let x = pass ? 0 : k;
+    const oy = pass ? 0 : k;
+    for (const ch of str) {
+      const gl = glyphOf(ch);
+      for (let r = 0; r < 7; r++) for (let q = 0; q < gl.w; q++) if (gl.rows[r][q] === '#') g.fillRect(x + q * k, oy + r * k, k, k);
+      x += (gl.w + 1) * k;
+    }
+  }
+  TEXT_CACHE.set(key, c);
+  return c;
+}
+function text(str, x, y, o = {}) {
+  const k = fontK(o.size || 14), s = String(str).toUpperCase(), sh = o.shadow !== false;
+  const img = textImg(s, k, o.color || C_TEXT, sh), w = img.width - k;
+  const dx = o.align === 'center' ? x - w / 2 : o.align === 'right' ? x - w : x;
+  const dy = o.base === 'middle' ? y - 3.5 * k : o.base === 'top' ? y : y - 7 * k;
+  ctx.drawImage(img, Math.round(dx), Math.round(dy));
+}
+
+// Vektor-Zeichnung halb so groß zeichnen und pixelig vergrößern (für Symbole)
+const PIX_CACHE = new Map();
+function pixelated(key, w, h, x, y, draw) {
+  let c = PIX_CACHE.get(key);
+  if (!c) {
+    if (PIX_CACHE.size > 600) PIX_CACHE.clear();
+    c = document.createElement('canvas'); c.width = Math.ceil(w / 2); c.height = Math.ceil(h / 2);
+    const g = c.getContext('2d'), old = ctx;
+    ctx = g; ctx.scale(0.5, 0.5);
+    try { draw(w / 2, h / 2); } finally { ctx = old; }
+    const d = g.getImageData(0, 0, c.width, c.height), a = d.data;
+    for (let i = 3; i < a.length; i += 4) a[i] = a[i] < 110 ? 0 : 255;  // harte Kanten
+    g.putImageData(d, 0, 0);
+    PIX_CACHE.set(key, c);
+  }
+  ctx.drawImage(c, Math.round(x - w / 2), Math.round(y - h / 2), c.width * 2, c.height * 2);
+}
 
 // ----- Eingabe -----
 const Input = { mx: 0, my: 0, left: false, right: false, leftPressed: false, rightPressed: false, keys: {}, pressed: {}, shift: false, ctrl: false };
 function keyName(e) { return e.code.startsWith('Digit') ? e.code.slice(5) : e.code === 'Tab' ? 'tab' : e.key.toLowerCase(); }
-canvas.addEventListener('mousemove', e => { Input.mx = e.clientX; Input.my = e.clientY; });
+canvas.addEventListener('mousemove', e => { Input.mx = e.clientX / UIS; Input.my = e.clientY / UIS; });
 canvas.addEventListener('mousedown', e => {
   Sfx.init();
-  Input.mx = e.clientX; Input.my = e.clientY;
+  Input.mx = e.clientX / UIS; Input.my = e.clientY / UIS;
   if (e.button === 0) { Input.left = true; Input.leftPressed = true; }
   if (e.button === 2) { Input.right = true; Input.rightPressed = true; }
   Input.shift = e.shiftKey; Input.ctrl = e.ctrlKey;

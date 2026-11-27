@@ -1,7 +1,7 @@
 'use strict';
 // ===== Spielablauf: Zustände, Tiefen, Erfahrung, Speichern, Spielschleife =====
 
-const GAME_VERSION = '0.3.0';
+const GAME_VERSION = '0.4.0';
 const SLOT_COUNT = 3;
 const slotKey = n => 'aschenreich-slot-' + n;
 // Alter Einzel-Spielstand (bis 0.2.0) wird zu Spielstand 1
@@ -197,9 +197,10 @@ const game = {
   render(dt) {
     UI.buttons.length = 0;
     setUITransform();
-    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, VW, VH);
-    if (this.state === 'title') { UI.drawTitle(); return; }
+    ctx.fillStyle = C_DARK; ctx.fillRect(0, 0, VW, VH);
+    if (this.state === 'title') { UI.drawTitle(); drawCursor(); return; }
 
+    lowCtx.setTransform(1, 0, 0, 1, 0, 0); lowCtx.fillStyle = C_DARK; lowCtx.fillRect(0, 0, LW, LH);
     setWorldTransform();
     Level.drawFloor();
     this.drawPortalBase();
@@ -237,7 +238,8 @@ const game = {
     }
     for (const g of ground) if (g.item.rarity >= 2) Light.add(g.x, g.y, 70, 0.6);
     if (player.form) Light.add(player.x, player.y, 120, 0.6);
-    Light.render(0.93);
+    Light.render(0.78);
+    presentLow();
 
     setUITransform();
     FX.drawTexts();
@@ -260,6 +262,7 @@ const game = {
     if (this.paused) UI.drawPause();
     if (UI.optionsOpen) { UI.buttons.length = 0; UI.drawOptions(); }
     if (this.fade > 0) { ctx.fillStyle = `rgba(0,0,0,${this.fade})`; ctx.fillRect(0, 0, VW, VH); this.fade = Math.max(0, this.fade - dt * 1.5); }
+    drawCursor();
   },
 
   // Gegner nur im Lichtkreis und auf erkundetem Boden zeigen
